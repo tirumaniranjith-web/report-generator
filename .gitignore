@@ -8,9 +8,8 @@ venv/
 *.db
 *.sqlite3
 
-# Node / Frontend
+# Node / Frontend (keep frontend/dist/ tracked so Kali/Linux runs without Node.js)
 frontend/node_modules/
-frontend/dist/
 .vite/
 
 # Runtime / generated artifacts
@@ -20,5 +19,6 @@ backend/storage/generated/*
 !backend/storage/generated/.gitkeep
 backend/storage/templates/versions/*
 !backend/storage/templates/versions/.gitkeep
+output/
 *.log
 .env

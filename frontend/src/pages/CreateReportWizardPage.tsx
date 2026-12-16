@@ -1184,8 +1184,17 @@ export const CreateReportWizardPage: React.FC = () => {
                   onChange={(e) => {
                     const cat = availableOwaspCategories.find((c: any) => c.code === e.target.value);
                     if (cat) {
+                      const prevName = editingFinding.owasp_mappings?.[0]?.name || "";
+                      let baseTitle = editingFinding.title;
+                      if (prevName && baseTitle.toLowerCase().startsWith(`${prevName.toLowerCase()} - `)) {
+                        baseTitle = baseTitle.slice(prevName.length + 3);
+                      }
+                      const nextTitle = baseTitle.toLowerCase().startsWith(cat.name.toLowerCase())
+                        ? baseTitle
+                        : `${cat.name} - ${baseTitle}`;
                       setEditingFinding({
                         ...editingFinding,
+                        title: nextTitle,
                         owasp_mappings: [
                           {
                             code: cat.code,

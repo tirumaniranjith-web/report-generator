@@ -465,24 +465,6 @@ def _update_executive_summary_table(
         _set_cell_text(tcs[5], f.recommendation)
         _set_cell_text(tcs[6], f.references[0] if f.references else "Refer Detailed Observation", fg_hex="0563C1" if f.references else None)
 
-    # Append a Total summary row preserving cell borders
-    total_tr = deepcopy(row_template)
-    t_exec._tbl.append(total_tr)
-    tcs = total_tr.findall(qn("w:tc"))
-    if len(tcs) >= 7:
-        _set_cell_text(tcs[0], "Total", bg_hex="D9E2F3", bold=True)
-        _set_cell_text(tcs[1], f"{stats.total} Finding(s)", bg_hex="D9E2F3", bold=True)
-        _set_cell_text(
-            tcs[2],
-            f"Critical: {stats.Critical} | High: {stats.High} | Medium: {stats.Medium} | Low: {stats.Low} | Info: {stats.Informational}",
-            bg_hex="D9E2F3",
-            bold=True,
-        )
-        _set_cell_text(tcs[3], "-", bg_hex="D9E2F3")
-        _set_cell_text(tcs[4], stats.overall_risk, bg_hex="D9E2F3", bold=True)
-        _set_cell_text(tcs[5], "Prioritize remediation from Critical/High to Low/Info.", bg_hex="D9E2F3")
-        _set_cell_text(tcs[6], "-", bg_hex="D9E2F3")
-
 
 def _rebuild_detailed_observations(
     doc: Document,
@@ -569,21 +551,24 @@ def _rebuild_detailed_observations(
         for r_i, tr in enumerate(trs):
             _ensure_row_cant_split(tr, keep_next=(r_i < 3))
 
-        # Row 0: S.No + bookmark + Back to Summary hyperlink
+        # Row 0: S.No + bookmark (no Back to Summary link)
         r0_tcs = trs[0].findall(qn("w:tc"))
         _set_cell_text(r0_tcs[1], str(f.serial_number), bold=True)
         r0_p = r0_tcs[1].find(qn("w:p"))
         if r0_p is not None:
             _add_internal_bookmark_to_paragraph(r0_p, f.bookmark_name, allocator)
-            _append_back_to_summary_link(r0_p, "vapt_exec_summary")
 
         # Row 1: Affected Asset
         _set_cell_text(trs[1].findall(qn("w:tc"))[1], f.affected_asset or "Target Application", fg_hex="0563C1")
         # Row 2: Title
         _set_cell_text(trs[2].findall(qn("w:tc"))[1], f.title, bold=True)
-        # Row 3: Detailed Observation
-        owasp_str = ", ".join(f"{m.code} ({m.name})" for m in f.owasp_mappings) if f.owasp_mappings else "Pending Mapping"
-        obs_body = f"{f.description}\n\nObservation: {f.observation}\nOWASP Category: {owasp_str}".strip()
+        # Row 3: Detailed Observation (clean, simple human-typed style)
+        desc_part = (f.description or "").strip()
+        obs_part = (f.observation or "").strip()
+        if desc_part and obs_part and obs_part.lower() != desc_part.lower():
+            obs_body = f"{desc_part}\n\n{obs_part}"
+        else:
+            obs_body = obs_part or desc_part
         _set_cell_text(trs[3].findall(qn("w:tc"))[1], obs_body)
         # Row 4: Security Impact
         _set_cell_text(trs[4].findall(qn("w:tc"))[1], f.impact)

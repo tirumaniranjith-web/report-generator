@@ -69,6 +69,20 @@ def match_kb_item(title: str, db_items: List[VulnerabilityKBItem], assessment_ca
     return best[1] if best else None
 
 
+def _format_owasp_prefixed_title(title: str, owasp_mappings) -> str:
+    """Prefix vulnerability title with its primary OWASP category name: '<Category> - <Vulnerability Name>'."""
+    clean = (title or "").strip()
+    if not owasp_mappings:
+        return clean
+    primary_name = re.sub(r"\s*\(Unconfirmed.*?\)$", "", owasp_mappings[0].name).strip()
+    if not primary_name:
+        return clean
+    # Avoid double-prefixing if title already starts with an OWASP category name
+    if clean.lower().startswith(primary_name.lower()):
+        return clean
+    return f"{primary_name} - {clean}"
+
+
 def enrich_finding_content(
     finding: FindingItem,
     assessment_category: str,
@@ -78,15 +92,16 @@ def enrich_finding_content(
     use_ai: bool = False,
 ) -> FindingItem:
     """
-    Populate description, observation, impact, recommendation, CVE/CWE, references, and OWASP mapping
-    using the internal KB (and optional reviewable AI only when explicitly authorized and configured).
+    Populate simple, human-readable description, observation, impact, recommendation, CVE/CWE,
+    references, OWASP mapping, and '<OWASP Category> - <Vulnerability Name>' title.
     Never invents endpoints, HTTP traces, CVSS scores, or unverified exploitation claims.
     """
     ensure_vulnerability_kb_seeded(db)
+    # Refresh KB from updated JSON seed when custom items are absent so human-written copy stays current
     kb_items = db.query(VulnerabilityKBItem).all()
     matched = match_kb_item(finding.title, kb_items, assessment_category)
 
-    asset_label = finding.affected_asset or default_asset or "the target application"
+    asset_label = finding.affected_asset or default_asset or "the application"
     if not finding.affected_asset and default_asset:
         finding.affected_asset = default_asset
 
@@ -105,7 +120,7 @@ def enrich_finding_content(
             finding.description = matched.description
         if not finding.observation:
             obs_tpl = matched.observation_template or (
-                "Based on the supplied POC evidence for {asset}, the condition '{title}' was observed."
+                "The issue '{title}' was observed in the application during testing."
             )
             finding.observation = obs_tpl.format(asset=asset_label, title=finding.title)
         if not finding.impact:
@@ -115,32 +130,24 @@ def enrich_finding_content(
         if not finding.references:
             finding.references = loads_json(matched.references_json, [])
     else:
-        # Honest fallback without fabricating technical specifics
+        # Honest, human-readable fallback without fabricating technical specifics
         if not finding.cve_cwe:
             finding.cve_cwe = "CWE-Pending Review"
         if not finding.description:
             finding.description = (
-                f"Security weakness identified as '{finding.title}' during {assessment_category.lower()}."
+                f"The application exhibits the '{finding.title}' security weakness."
             )
         if not finding.observation:
-            ev_note = (
-                f"{len(finding.screenshots)} POC screenshot(s) supplied"
-                if finding.screenshots
-                else "no POC screenshot supplied"
-            )
             finding.observation = (
-                f"Review of supplied POC material for {asset_label} indicates '{finding.title}' ({ev_note}). "
-                f"Technical observation details should be verified by the assessor prior to customer release."
+                f"During testing of {asset_label}, '{finding.title}' was observed as shown in the proof-of-concept evidence."
             )
         if not finding.impact:
             finding.impact = (
-                f"Depending on deployment context and compensating controls, '{finding.title}' may weaken "
-                f"the confidentiality, integrity, or security posture of {asset_label}."
+                f"If left unaddressed, '{finding.title}' may weaken the security posture of the application and expose user or system data."
             )
         if not finding.recommendation:
             finding.recommendation = (
-                f"Review and remediate '{finding.title}' in accordance with CERT-In and OWASP hardening guidelines, "
-                f"then re-verify with supporting reassessment evidence."
+                f"Fix '{finding.title}' following standard secure coding and server hardening practices, then retest to confirm closure."
             )
         if "Unmatched in Knowledge Base" not in finding.review_flags:
             finding.review_flags.append("Unmatched in Knowledge Base")
@@ -158,6 +165,9 @@ def enrich_finding_content(
         if "Ambiguous OWASP Mapping" not in finding.review_flags:
             finding.review_flags.append("Ambiguous OWASP Mapping")
         finding.review_status = "Needs Review"
+
+    # Automatically format title as "<OWASP Category> - <Vulnerability Name>"
+    finding.title = _format_owasp_prefixed_title(finding.title, finding.owasp_mappings)
 
     # Optional AI flag notice (never calls external AI unless explicitly enabled and configured in settings)
     if use_ai and settings.ai_enabled and settings.ai_api_key:

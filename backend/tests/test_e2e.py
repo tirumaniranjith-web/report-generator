@@ -216,8 +216,10 @@ def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodo
         for idx in range(1, len(findings) + 1):
             assert f"vapt_obs_{idx}" in bms
             assert f"vapt_obs_{idx}" in anchors
+        assert "vapt_exec_summary" not in anchors
 
-        # Verify Document ID & Scope stay empty when omitted, OWASP has names + Safe/Unsafe only, and page breaks isolate each finding
+        # Verify Document ID & Scope stay empty when omitted, OWASP has names + Safe/Unsafe only,
+        # Executive Summary has no Total row, and page breaks isolate each finding
         gen_doc = Document(io.BytesIO(dl_docx.content))
         t1 = next(t for t in gen_doc.tables if t.rows and "Document Title" in t.rows[0].cells[0].text)
         doc_id_cell = next(r.cells[1].text.strip() for r in t1.rows if r.cells[0].text.strip() == "Document ID")
@@ -228,6 +230,9 @@ def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodo
         for r in t6.rows[1:]:
             assert ":" not in r.cells[1].text
             assert r.cells[2].text.strip() in ("Safe", "Unsafe")
+        t_exec = next(t for t in gen_doc.tables if t.rows and "Observation/ Vulnerability title" in " ".join(c.text for c in t.rows[0].cells))
+        assert len(t_exec.rows) == len(findings) + 1
+        assert t_exec.rows[-1].cells[0].text.strip() != "Total"
         page_breaks = sum(
             1 for br in root.iter()
             if br.tag.endswith("}br") and br.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}type") == "page"
@@ -265,12 +270,12 @@ def test_edge_cases_missing_severity_duplicates_multi_poc_and_comparison(client:
     data = res_an.json()
     findings = data["findings"]
     assert len(findings) == 5
-    # Critical SQL Injection sorted first with Fig 1.1, Fig 1.2
-    assert findings[0]["title"] == "SQL Injection"
+    # Critical SQL Injection sorted first with OWASP prefix and Fig 1.1, Fig 1.2
+    assert findings[0]["title"] == "Injection - SQL Injection"
     assert findings[0]["serial_number"] == 1
     assert [s["caption"] for s in findings[0]["screenshots"]] == [
-        "Fig 1.1: SQL Injection – Request Evidence",
-        "Fig 1.2: SQL Injection – Response Evidence",
+        "Fig 1.1: Injection - SQL Injection – Request Evidence",
+        "Fig 1.2: Injection - SQL Injection – Response Evidence",
     ]
     # Duplicate and missing severity flagged
     assert any(f["is_duplicate"] for f in findings)
