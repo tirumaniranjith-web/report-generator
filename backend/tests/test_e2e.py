@@ -65,6 +65,13 @@ def _login(client: TestClient, username: str, password: str) -> dict:
 
 
 def test_rbac_and_security_guards(client: TestClient):
+    # Direct access works without Authorization headers
+    r_direct = client.get("/api/dashboard/stats")
+    assert r_direct.status_code == 200
+    r_direct_templates = client.get("/api/templates")
+    assert r_direct_templates.status_code == 200
+    assert len(r_direct_templates.json()) == 6
+
     analyst_hdrs = _login(client, "analyst", "Analyst@CERTIN2026")
     admin_hdrs = _login(client, "admin", "Admin@CERTIN2026")
 

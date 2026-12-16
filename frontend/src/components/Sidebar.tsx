@@ -9,7 +9,6 @@ import {
   GitCompare,
   Settings,
   Shield,
-  LogOut,
 } from "lucide-react";
 import { UserSession } from "../types";
 
@@ -38,10 +37,9 @@ interface Props {
   active: NavPage;
   onSelect: (page: NavPage) => void;
   session: UserSession;
-  onLogout: () => void;
 }
 
-export const Sidebar: React.FC<Props> = ({ active, onSelect, session, onLogout }) => {
+export const Sidebar: React.FC<Props> = ({ active, onSelect, session }) => {
   return (
     <aside className="w-64 shrink-0 bg-slate-900 border-r border-slate-800 flex flex-col min-h-screen">
       <div className="p-5 border-b border-slate-800 flex items-center gap-3">
@@ -76,18 +74,9 @@ export const Sidebar: React.FC<Props> = ({ active, onSelect, session, onLogout }
       </nav>
 
       <div className="p-4 border-t border-slate-800 bg-slate-900/80">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-200 truncate">{session.full_name}</div>
-            <div className="text-[11px] text-slate-400 uppercase tracking-wider">{session.role}</div>
-          </div>
-          <button
-            onClick={onLogout}
-            title="Sign Out"
-            className="p-2 rounded-lg text-slate-400 hover:text-red-300 hover:bg-slate-800 transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-slate-200 truncate">{session.full_name}</div>
+          <div className="text-[11px] text-emerald-400 tracking-wide">Direct Local Access</div>
         </div>
       </div>
     </aside>

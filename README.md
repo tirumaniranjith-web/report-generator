@@ -23,7 +23,4 @@ npm run build
 cd ../backend
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-Open `http://127.0.0.1:8000`. Default accounts:
-- `admin` / `Admin@CERTIN2026`
-- `analyst` / `Analyst@CERTIN2026`
-- `reviewer` / `Reviewer@CERTIN2026`
+Open `http://127.0.0.1:8000` for direct local workspace access (no login credentials required).

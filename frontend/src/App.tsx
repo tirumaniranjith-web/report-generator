@@ -1,7 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { getSavedSession, saveSession } from "./api/client";
+import React, { useState } from "react";
 import { UserSession } from "./types";
-import { LoginScreen } from "./components/LoginScreen";
 import { NavPage, Sidebar } from "./components/Sidebar";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CreateReportWizardPage } from "./pages/CreateReportWizardPage";
@@ -12,35 +10,19 @@ import { TemplateManagementPage } from "./pages/TemplateManagementPage";
 import { ReportComparisonPage } from "./pages/ReportComparisonPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
+const DIRECT_WORKSPACE_SESSION: UserSession = {
+  access_token: "",
+  username: "admin",
+  full_name: "CERT-In Workspace",
+  role: "admin",
+};
+
 export function App() {
-  const [session, setSession] = useState<UserSession | null>(() => getSavedSession());
   const [page, setPage] = useState<NavPage>("dashboard");
-
-  useEffect(() => {
-    const onUnauth = () => setSession(null);
-    window.addEventListener("vapt-unauthorized", onUnauth);
-    return () => window.removeEventListener("vapt-unauthorized", onUnauth);
-  }, []);
-
-  if (!session) {
-    return (
-      <LoginScreen
-        onSuccess={(s) => {
-          saveSession(s);
-          setSession(s);
-        }}
-      />
-    );
-  }
-
-  const handleLogout = () => {
-    saveSession(null);
-    setSession(null);
-  };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex">
-      <Sidebar active={page} onSelect={setPage} session={session} onLogout={handleLogout} />
+      <Sidebar active={page} onSelect={setPage} session={DIRECT_WORKSPACE_SESSION} />
       <main className="flex-1 min-w-0 p-6 lg:p-8 overflow-y-auto">
         <div className="max-w-7xl mx-auto">
           {page === "dashboard" && <DashboardPage onNavigate={setPage} />}
@@ -48,9 +30,9 @@ export function App() {
           {page === "reports" && <GeneratedReportsPage />}
           {page === "library" && <VulnerabilityLibraryPage />}
           {page === "owasp" && <OwaspAssessmentPage />}
-          {page === "templates" && <TemplateManagementPage session={session} />}
+          {page === "templates" && <TemplateManagementPage session={DIRECT_WORKSPACE_SESSION} />}
           {page === "comparison" && <ReportComparisonPage />}
-          {page === "settings" && <SettingsPage session={session} />}
+          {page === "settings" && <SettingsPage session={DIRECT_WORKSPACE_SESSION} />}
         </div>
       </main>
     </div>
