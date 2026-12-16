@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+*.db
+*.sqlite3
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# Runtime / generated artifacts
+backend/storage/uploads/*
+!backend/storage/uploads/.gitkeep
+backend/storage/generated/*
+!backend/storage/generated/.gitkeep
+backend/storage/templates/versions/*
+!backend/storage/templates/versions/.gitkeep
+*.log
+.env

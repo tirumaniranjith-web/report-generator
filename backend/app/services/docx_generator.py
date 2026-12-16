@@ -1,0 +1,766 @@
+"""OOXML Template Preservation Engine: populates CERT-In DOCX templates while keeping all styles, layouts, charts, and internal hyperlinks."""
+
+import base64
+from copy import deepcopy
+import io
+from pathlib import Path
+import re
+from typing import Any, Dict, List, Optional
+import zipfile
+
+from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Inches
+from lxml import etree
+import openpyxl
+from PIL import Image
+
+from ..schemas import FindingItem, OwaspCategorySummary, ReportMetadataInput, SeverityStats
+from ..security import safe_xml_parser
+from .severity_engine import compute_severity_stats
+
+
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+C_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+
+SEVERITY_COLORS = {
+    "Critical": {"bg": "C00000", "fg": "FFFFFF"},
+    "High": {"bg": "FF0000", "fg": "FFFFFF"},
+    "Medium": {"bg": "FFC000", "fg": "000000"},
+    "Low": {"bg": "00B0F0", "fg": "000000"},
+    "Informational": {"bg": "7030A0", "fg": "FFFFFF"},
+}
+
+
+class BookmarkIdAllocator:
+    def __init__(self, start: int = 500):
+        self._val = start
+
+    def next_id(self) -> str:
+        self._val += 1
+        return str(self._val)
+
+
+def _para_text(p_elem) -> str:
+    return "".join(t.text or "" for t in p_elem.xpath('.//*[local-name()="t"]'))
+
+
+def _set_para_text_keep_style(p_elem, new_text: str, color_hex: Optional[str] = None, bold: Optional[bool] = None) -> None:
+    """Replace paragraph text while preserving paragraph properties and first run's font/size/style."""
+    runs = p_elem.findall(qn("w:r"))
+    first_rpr = None
+    if runs:
+        rpr = runs[0].find(qn("w:rPr"))
+        if rpr is not None:
+            first_rpr = deepcopy(rpr)
+        for r in runs:
+            p_elem.remove(r)
+    # Also remove any existing hyperlinks in this cell paragraph
+    for h in p_elem.findall(qn("w:hyperlink")):
+        p_elem.remove(h)
+
+    r = OxmlElement("w:r")
+    if first_rpr is not None:
+        rPr = first_rpr
+    else:
+        rPr = OxmlElement("w:rPr")
+        rFonts = OxmlElement("w:rFonts")
+        rFonts.set(qn("w:ascii"), "Times New Roman")
+        rFonts.set(qn("w:hAnsi"), "Times New Roman")
+        rPr.append(rFonts)
+
+    if color_hex:
+        for old_c in rPr.findall(qn("w:color")):
+            rPr.remove(old_c)
+        c_el = OxmlElement("w:color")
+        c_el.set(qn("w:val"), color_hex)
+        rPr.append(c_el)
+
+    if bold is not None:
+        for old_b in rPr.findall(qn("w:b")):
+            rPr.remove(old_b)
+        if bold:
+            rPr.append(OxmlElement("w:b"))
+
+    r.append(rPr)
+    lines = new_text.split("\n")
+    for idx, line in enumerate(lines):
+        if idx > 0:
+            r.append(OxmlElement("w:br"))
+        t = OxmlElement("w:t")
+        t.text = line
+        if line.startswith(" ") or line.endswith(" "):
+            t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        r.append(t)
+    p_elem.append(r)
+
+
+def _set_cell_text(tc_elem, text: str, bg_hex: Optional[str] = None, fg_hex: Optional[str] = None, bold: Optional[bool] = None) -> None:
+    """Update a table cell's first paragraph (removing extra paragraphs) while preserving cell borders/widths/margins."""
+    paras = tc_elem.findall(qn("w:p"))
+    if not paras:
+        p = OxmlElement("w:p")
+        tc_elem.append(p)
+        paras = [p]
+    for extra in paras[1:]:
+        tc_elem.remove(extra)
+
+    _set_para_text_keep_style(paras[0], text, color_hex=fg_hex, bold=bold)
+
+    if bg_hex is not None:
+        tcPr = tc_elem.find(qn("w:tcPr"))
+        if tcPr is None:
+            tcPr = OxmlElement("w:tcPr")
+            tc_elem.insert(0, tcPr)
+        for old_shd in tcPr.findall(qn("w:shd")):
+            tcPr.remove(old_shd)
+        shd = OxmlElement("w:shd")
+        shd.set(qn("w:val"), "clear")
+        shd.set(qn("w:color"), "auto")
+        shd.set(qn("w:fill"), bg_hex)
+        tcPr.append(shd)
+
+
+def _add_internal_bookmark_to_paragraph(p_elem, bookmark_name: str, allocator: BookmarkIdAllocator) -> None:
+    """Wrap the paragraph's content in <w:bookmarkStart> / <w:bookmarkEnd> while preserving existing TOC bookmarks."""
+    removed_ids = set()
+    for b in list(p_elem.findall(qn("w:bookmarkStart"))):
+        bname = b.get(qn("w:name")) or ""
+        if bname.startswith("vapt_"):
+            removed_ids.add(b.get(qn("w:id")))
+            p_elem.remove(b)
+    for b in list(p_elem.findall(qn("w:bookmarkEnd"))):
+        if b.get(qn("w:id")) in removed_ids:
+            p_elem.remove(b)
+
+    bm_id = allocator.next_id()
+    bm_start = OxmlElement("w:bookmarkStart")
+    bm_start.set(qn("w:id"), bm_id)
+    bm_start.set(qn("w:name"), bookmark_name)
+
+    bm_end = OxmlElement("w:bookmarkEnd")
+    bm_end.set(qn("w:id"), bm_id)
+
+    pPr = p_elem.find(qn("w:pPr"))
+    insert_idx = 1 if pPr is not None else 0
+    p_elem.insert(insert_idx, bm_start)
+    p_elem.append(bm_end)
+
+
+def _set_cell_internal_hyperlink(tc_elem, display_text: str, anchor_name: str, fg_hex: str = "0563C1") -> None:
+    """Populate a table cell with a clickable offline Word internal hyperlink (<w:hyperlink w:anchor=...>)."""
+    paras = tc_elem.findall(qn("w:p"))
+    if not paras:
+        p = OxmlElement("w:p")
+        tc_elem.append(p)
+        paras = [p]
+    for extra in paras[1:]:
+        tc_elem.remove(extra)
+
+    p_elem = paras[0]
+    first_rpr = None
+    runs = p_elem.findall(qn("w:r"))
+    if runs:
+        rpr = runs[0].find(qn("w:rPr"))
+        if rpr is not None:
+            first_rpr = deepcopy(rpr)
+        for r in runs:
+            p_elem.remove(r)
+    for h in p_elem.findall(qn("w:hyperlink")):
+        p_elem.remove(h)
+
+    hyperlink = OxmlElement("w:hyperlink")
+    hyperlink.set(qn("w:anchor"), anchor_name)
+    hyperlink.set(qn("w:history"), "1")
+
+    r = OxmlElement("w:r")
+    rPr = first_rpr if first_rpr is not None else OxmlElement("w:rPr")
+    for old_c in rPr.findall(qn("w:color")):
+        rPr.remove(old_c)
+    for old_u in rPr.findall(qn("w:u")):
+        rPr.remove(old_u)
+    c_el = OxmlElement("w:color")
+    c_el.set(qn("w:val"), fg_hex)
+    rPr.append(c_el)
+    u_el = OxmlElement("w:u")
+    u_el.set(qn("w:val"), "single")
+    rPr.append(u_el)
+    b_el = OxmlElement("w:b")
+    if rPr.find(qn("w:b")) is None:
+        rPr.append(b_el)
+    r.append(rPr)
+
+    t = OxmlElement("w:t")
+    t.text = display_text
+    r.append(t)
+    hyperlink.append(r)
+    p_elem.append(hyperlink)
+
+
+def _append_back_to_summary_link(p_elem, anchor_name: str = "vapt_exec_summary") -> None:
+    """Append a subtle '↑ Back to Summary' internal hyperlink in the S.No cell."""
+    r_sp = OxmlElement("w:r")
+    t_sp = OxmlElement("w:t")
+    t_sp.text = "    "
+    t_sp.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    r_sp.append(t_sp)
+    p_elem.append(r_sp)
+
+    h = OxmlElement("w:hyperlink")
+    h.set(qn("w:anchor"), anchor_name)
+    h.set(qn("w:history"), "1")
+    r = OxmlElement("w:r")
+    rPr = OxmlElement("w:rPr")
+    sz = OxmlElement("w:sz")
+    sz.set(qn("w:val"), "16")
+    c = OxmlElement("w:color")
+    c.set(qn("w:val"), "0563C1")
+    u = OxmlElement("w:u")
+    u.set(qn("w:val"), "single")
+    rPr.extend([sz, c, u])
+    r.append(rPr)
+    t = OxmlElement("w:t")
+    t.text = "Back to Summary"
+    r.append(t)
+    h.append(r)
+    p_elem.append(h)
+
+
+def _find_table_by_header(doc: Document, keyword: str):
+    for tbl in doc.tables:
+        if tbl.rows:
+            row0_text = " ".join(c.text.strip().lower() for c in tbl.rows[0].cells)
+            if keyword.lower() in row0_text:
+                return tbl
+    return None
+
+
+def _replace_global_placeholders(doc: Document, cust_app: str, cust_name: str, app_name: str) -> None:
+    """Replace CUSTNAME-APPNAME and sample URL placeholders in body paragraphs."""
+    for p in doc.paragraphs:
+        txt = p.text
+        if not txt:
+            continue
+        new_txt = txt.replace("CUSTNAME-APPNAME", cust_app)
+        if new_txt != txt:
+            _set_para_text_keep_style(p._element, new_txt)
+
+
+def _update_cover_and_control_tables(doc: Document, meta: ReportMetadataInput, report_code: str) -> None:
+    cat_short = (
+        "Web Application"
+        if meta.assessment_category.startswith("Web")
+        else "Mobile Application"
+        if meta.assessment_category.startswith("Mobile")
+        else "API"
+    )
+    cust_app = f"{meta.customer_name}-{meta.application_name}"
+    exec_period = (
+        f"{meta.assessment_start_date} – {meta.assessment_end_date}"
+        if meta.assessment_start_date and meta.assessment_end_date
+        else (meta.assessment_end_date or meta.assessment_start_date or meta.report_date)
+    )
+
+    # Update report title paragraph
+    for p in doc.paragraphs[:10]:
+        if "Security Testing Report for" in p.text:
+            _set_para_text_keep_style(
+                p._element,
+                f"{cat_short} Security Testing Report for {cust_app} ({meta.testing_methodology})",
+            )
+            break
+
+    # T0: Cover table
+    t0 = _find_table_by_header(doc, "Report Release Date")
+    if t0 is not None:
+        for row in t0.rows:
+            label = row.cells[0].text.strip()
+            if label == "Report Release Date":
+                _set_cell_text(row.cells[1]._tc, meta.report_date or meta.assessment_end_date)
+            elif label == "Type of Audit":
+                _set_cell_text(row.cells[1]._tc, f"{cust_app} {cat_short} Security Testing")
+            elif label == "Type of Audit Report":
+                _set_cell_text(row.cells[1]._tc, meta.audit_report_type)
+            elif label == "Execution Period":
+                _set_cell_text(row.cells[1]._tc, exec_period)
+
+    # T1: Document Control
+    t1 = _find_table_by_header(doc, "Document Title")
+    if t1 is not None:
+        for row in t1.rows:
+            label = row.cells[0].text.strip()
+            if label == "Document Title":
+                _set_cell_text(row.cells[1]._tc, f"{cat_short} Security Assessment Report – {cust_app}")
+            elif label == "Document ID":
+                _set_cell_text(row.cells[1]._tc, report_code)
+            elif label == "Document Version":
+                _set_cell_text(row.cells[1]._tc, meta.report_version)
+            elif label == "Prepared by":
+                _set_cell_text(row.cells[1]._tc, meta.prepared_by)
+            elif label == "Reviewed by":
+                _set_cell_text(row.cells[1]._tc, meta.reviewed_by or "Pending Review")
+
+    # T2: Document Change History
+    t2 = _find_table_by_header(doc, "Document Change History")
+    if t2 is not None and len(t2.rows) >= 3:
+        last_row = t2.rows[2]
+        _set_cell_text(last_row.cells[0]._tc, meta.report_version)
+        _set_cell_text(last_row.cells[1]._tc, meta.report_date or meta.assessment_end_date)
+        _set_cell_text(last_row.cells[2]._tc, meta.audit_report_type)
+
+    # T3: Engagement Scope
+    t3 = _find_table_by_header(doc, "Asset Description")
+    if t3 is not None and len(t3.rows) >= 2:
+        r = t3.rows[1]
+        _set_cell_text(r.cells[0]._tc, "1")
+        _set_cell_text(r.cells[1]._tc, f"{cust_app} {cat_short}")
+        _set_cell_text(r.cells[2]._tc, meta.asset_criticality, fg_hex="C00000" if meta.asset_criticality.upper() == "HIGH" else None)
+        _set_cell_text(r.cells[3]._tc, meta.testing_environment)
+        _set_cell_text(r.cells[4]._tc, meta.application_url or "N/A", fg_hex="0563C1")
+        _set_cell_text(r.cells[5]._tc, meta.scope_notes)
+
+
+def _update_owasp_table(doc: Document, owasp_summary: List[OwaspCategorySummary]) -> None:
+    t_owasp = _find_table_by_header(doc, "Application Status")
+    if t_owasp is None:
+        return
+
+    # Update header column title
+    if owasp_summary and len(t_owasp.rows[0].cells) >= 3:
+        std_title = f"{owasp_summary[0].standard} ({owasp_summary[0].edition})"
+        _set_cell_text(t_owasp.rows[0].cells[1]._tc, std_title, fg_hex="FFFFFF", bold=True)
+
+    template_row_xml = deepcopy(t_owasp.rows[1]._tr) if len(t_owasp.rows) > 1 else None
+    while len(t_owasp.rows) > 1:
+        t_owasp._tbl.remove(t_owasp.rows[-1]._tr)
+
+    for item in owasp_summary:
+        if template_row_xml is None:
+            continue
+        new_tr = deepcopy(template_row_xml)
+        t_owasp._tbl.append(new_tr)
+        tcs = new_tr.findall(qn("w:tc"))
+        if len(tcs) >= 3:
+            _set_cell_text(tcs[0], str(item.number))
+            _set_cell_text(tcs[1], f"{item.code} – {item.name}")
+            status_short = (
+                "Unsafe"
+                if item.status.startswith("Unsafe")
+                else "Safe"
+                if item.status.startswith("Safe")
+                else item.status
+            )
+            fg = (
+                "C00000"
+                if status_short == "Unsafe"
+                else "107C10"
+                if status_short == "Safe"
+                else "595959"
+            )
+            _set_cell_text(tcs[2], status_short, fg_hex=fg, bold=(status_short in ("Unsafe", "Safe")))
+
+
+def _update_executive_summary_table(
+    doc: Document,
+    findings: List[FindingItem],
+    stats: SeverityStats,
+    allocator: BookmarkIdAllocator,
+) -> None:
+    # Bookmark the Executive Summary heading for "Back to Summary" navigation
+    for p in doc.paragraphs:
+        if p.text.strip().lower() == "executive summary":
+            _add_internal_bookmark_to_paragraph(p._element, "vapt_exec_summary", allocator)
+            break
+
+    t_exec = _find_table_by_header(doc, "Observation/ Vulnerability title")
+    if t_exec is None or len(t_exec.rows) < 2:
+        return
+
+    row_template = deepcopy(t_exec.rows[1]._tr)
+    while len(t_exec.rows) > 1:
+        t_exec._tbl.remove(t_exec.rows[-1]._tr)
+
+    for f in findings:
+        new_tr = deepcopy(row_template)
+        t_exec._tbl.append(new_tr)
+        tcs = new_tr.findall(qn("w:tc"))
+        if len(tcs) < 7:
+            continue
+
+        # Col 0: Clickable internal hyperlink -> Detailed Observation S.No bookmark
+        _set_cell_internal_hyperlink(tcs[0], str(f.serial_number), f.bookmark_name)
+        _set_cell_text(tcs[1], f.affected_asset or "Target Application")
+        _set_cell_text(tcs[2], f.title)
+        _set_cell_text(tcs[3], f.cve_cwe or "N/A")
+
+        sev_label = f.severity or "Unclassified"
+        sev_style = SEVERITY_COLORS.get(sev_label, {"bg": "D9D9D9", "fg": "000000"})
+        _set_cell_text(tcs[4], sev_label, bg_hex=sev_style["bg"], fg_hex=sev_style["fg"], bold=True)
+
+        _set_cell_text(tcs[5], f.recommendation)
+        _set_cell_text(tcs[6], f.references[0] if f.references else "Refer Detailed Observation", fg_hex="0563C1" if f.references else None)
+
+    # Append a Total summary row preserving cell borders
+    total_tr = deepcopy(row_template)
+    t_exec._tbl.append(total_tr)
+    tcs = total_tr.findall(qn("w:tc"))
+    if len(tcs) >= 7:
+        _set_cell_text(tcs[0], "Total", bg_hex="D9E2F3", bold=True)
+        _set_cell_text(tcs[1], f"{stats.total} Finding(s)", bg_hex="D9E2F3", bold=True)
+        _set_cell_text(
+            tcs[2],
+            f"Critical: {stats.Critical} | High: {stats.High} | Medium: {stats.Medium} | Low: {stats.Low} | Info: {stats.Informational}",
+            bg_hex="D9E2F3",
+            bold=True,
+        )
+        _set_cell_text(tcs[3], "-", bg_hex="D9E2F3")
+        _set_cell_text(tcs[4], stats.overall_risk, bg_hex="D9E2F3", bold=True)
+        _set_cell_text(tcs[5], "Prioritize remediation from Critical/High to Low/Info.", bg_hex="D9E2F3")
+        _set_cell_text(tcs[6], "-", bg_hex="D9E2F3")
+
+
+def _rebuild_detailed_observations(
+    doc: Document,
+    findings: List[FindingItem],
+    allocator: BookmarkIdAllocator,
+) -> None:
+    """
+    Preserve the template's exact 11-row Detailed Observation table XML (T8),
+    remove sample observation tables, and emit 1..N synchronized tables with
+    bookmarks, Back-to-Summary links, lossless POC screenshots, and Fig X.Y captions.
+    """
+    obs_tables = [t for t in doc.tables if t.rows and t.rows[0].cells[0].text.strip() == "S.No"]
+    if not obs_tables:
+        return
+
+    master_tbl_xml = deepcopy(obs_tables[0]._tbl)
+
+    # Locate the "Detailed Observations" and "Overall Conclusion" paragraphs in body
+    body = doc._element.body
+    detailed_heading = None
+    conclusion_heading = None
+    for child in body:
+        if child.tag.endswith("}p"):
+            txt = _para_text(child).strip().lower()
+            if txt == "detailed observations":
+                detailed_heading = child
+            elif txt == "overall conclusion":
+                conclusion_heading = child
+
+    # Remove all old observation tables and empty spacer paragraphs between Detailed Observations & Overall Conclusion
+    if detailed_heading is not None and conclusion_heading is not None:
+        children = list(body)
+        start_idx = children.index(detailed_heading) + 1
+        end_idx = children.index(conclusion_heading)
+        for el in children[start_idx:end_idx]:
+            body.remove(el)
+    else:
+        for ot in obs_tables:
+            body.remove(ot._tbl)
+
+    # Insert each finding's cloned 11-row table before conclusion_heading (or at end of body)
+    insert_before_el = conclusion_heading
+    for idx, f in enumerate(findings):
+        new_tbl_el = deepcopy(master_tbl_xml)
+        if insert_before_el is not None:
+            insert_before_el.addprevious(new_tbl_el)
+        else:
+            body.append(new_tbl_el)
+
+        trs = new_tbl_el.findall(qn("w:tr"))
+        if len(trs) < 11:
+            continue
+
+        # Row 0: S.No + bookmark + Back to Summary hyperlink
+        r0_tcs = trs[0].findall(qn("w:tc"))
+        _set_cell_text(r0_tcs[1], str(f.serial_number), bold=True)
+        r0_p = r0_tcs[1].find(qn("w:p"))
+        if r0_p is not None:
+            _add_internal_bookmark_to_paragraph(r0_p, f.bookmark_name, allocator)
+            _append_back_to_summary_link(r0_p, "vapt_exec_summary")
+
+        # Row 1: Affected Asset
+        _set_cell_text(trs[1].findall(qn("w:tc"))[1], f.affected_asset or "Target Application", fg_hex="0563C1")
+        # Row 2: Title
+        _set_cell_text(trs[2].findall(qn("w:tc"))[1], f.title, bold=True)
+        # Row 3: Detailed Observation
+        owasp_str = ", ".join(f"{m.code} ({m.name})" for m in f.owasp_mappings) if f.owasp_mappings else "Pending Mapping"
+        obs_body = f"{f.description}\n\nObservation: {f.observation}\nOWASP Category: {owasp_str}".strip()
+        _set_cell_text(trs[3].findall(qn("w:tc"))[1], obs_body)
+        # Row 4: Security Impact
+        _set_cell_text(trs[4].findall(qn("w:tc"))[1], f.impact)
+        # Row 5: CVE/CWE
+        _set_cell_text(trs[5].findall(qn("w:tc"))[1], f.cve_cwe or "CWE-Pending")
+        # Row 6: Severity
+        sev_label = f.severity or "Unclassified"
+        sev_style = SEVERITY_COLORS.get(sev_label, {"bg": "D9D9D9", "fg": "000000"})
+        _set_cell_text(trs[6].findall(qn("w:tc"))[1], sev_label, bg_hex=sev_style["bg"], fg_hex=sev_style["fg"], bold=True)
+        # Row 7: Recommendation
+        _set_cell_text(trs[7].findall(qn("w:tc"))[1], f.recommendation)
+        # Row 8: Reference
+        refs_text = "\n".join(f.references) if f.references else "https://owasp.org/"
+        _set_cell_text(trs[8].findall(qn("w:tc"))[1], refs_text, fg_hex="0563C1")
+        # Row 9: New or Repeat
+        _set_cell_text(trs[9].findall(qn("w:tc"))[1], f.new_or_repeat or "New")
+
+        # Row 10: Evidence / POC screenshots + Fig X.Y captions (preserving caption font/alignment)
+        ev_cell = trs[10].findall(qn("w:tc"))[1]
+        # Capture existing caption paragraph formatting before clearing
+        existing_ps = ev_cell.findall(qn("w:p"))
+        caption_p_template = deepcopy(existing_ps[1]) if len(existing_ps) > 1 else None
+        for p in existing_ps:
+            ev_cell.remove(p)
+
+        if not f.screenshots:
+            no_ev_p = OxmlElement("w:p")
+            ev_cell.append(no_ev_p)
+            _set_para_text_keep_style(no_ev_p, "No POC screenshot supplied — requires assessor verification.")
+        else:
+            # Find the newly inserted Table wrapper via python-docx to use add_picture cleanly
+            from docx.table import Table as DocxTable
+            docx_tbl = DocxTable(new_tbl_el, doc)
+            cell_obj = docx_tbl.rows[10].cells[1]
+            for s_idx, shot in enumerate(f.screenshots):
+                img_bytes = base64.b64decode(shot.data_base64)
+                # Compute width preserving aspect ratio (max 4.6 in width, max 4.2 in height)
+                w_in = 4.6
+                try:
+                    with Image.open(io.BytesIO(img_bytes)) as im:
+                        px_w, px_h = im.size
+                        if px_w > 0 and px_h > 0:
+                            ratio = px_h / px_w
+                            if w_in * ratio > 4.2:
+                                w_in = max(2.0, 4.2 / ratio)
+                except Exception:
+                    pass
+
+                img_p = cell_obj.add_paragraph()
+                img_p.alignment = 1  # Center image cleanly inside cell
+                run = img_p.add_run()
+                run.add_picture(io.BytesIO(img_bytes), width=Inches(w_in))
+
+                cap_text = shot.caption or f"Fig {f.serial_number}.{s_idx + 1}: {f.title}"
+                if caption_p_template is not None:
+                    cap_p = deepcopy(caption_p_template)
+                    ev_cell.append(cap_p)
+                    _set_para_text_keep_style(cap_p, cap_text)
+                else:
+                    cap_p_obj = cell_obj.add_paragraph()
+                    cap_p_obj.alignment = 1
+                    _set_para_text_keep_style(cap_p_obj._element, cap_text)
+
+        # Spacer paragraph between observation tables
+        spacer_p = OxmlElement("w:p")
+        if insert_before_el is not None:
+            insert_before_el.addprevious(spacer_p)
+        else:
+            body.append(spacer_p)
+
+
+def _update_overall_conclusion(
+    doc: Document,
+    meta: ReportMetadataInput,
+    findings: List[FindingItem],
+    stats: SeverityStats,
+) -> None:
+    cust_app = f"{meta.customer_name}-{meta.application_name}"
+    cat_short = (
+        "Web Application"
+        if meta.assessment_category.startswith("Web")
+        else "Mobile Application"
+        if meta.assessment_category.startswith("Mobile")
+        else "API"
+    )
+    end_date = meta.assessment_end_date or meta.report_date
+
+    # Locate Overall Conclusion section
+    in_conclusion = False
+    bullet_paras = []
+    for p in doc.paragraphs:
+        t = p.text.strip()
+        if t.lower() == "overall conclusion":
+            in_conclusion = True
+            continue
+        if not in_conclusion:
+            continue
+
+        if "security testing assessment has been done on" in t:
+            summary_line = (
+                f"{cust_app} {cat_short} security testing assessment has been completed on {end_date}. "
+                f"During this assessment, the Security Testing Team identified "
+                f"{stats.Critical:02d} Critical, {stats.High:02d} High, {stats.Medium:02d} Medium, "
+                f"{stats.Low:02d} Low, and {stats.Informational:02d} Informational severity vulnerabilities "
+                f"across {stats.total:02d} total findings."
+            )
+            _set_para_text_keep_style(p._element, summary_line)
+        elif "overall risk identified in this assessment" in t:
+            risk_color = SEVERITY_COLORS.get(stats.overall_risk, {}).get("bg", "FFC000")
+            if stats.overall_risk in ("Medium", "Low"):
+                risk_color = "D97706" if stats.overall_risk == "Medium" else "0284C7"
+            _set_para_text_keep_style(
+                p._element,
+                f"The overall risk identified in this assessment is \"{stats.overall_risk}\" based on the findings observed on the target application.",
+                color_hex=risk_color if stats.overall_risk in ("Critical", "High") else None,
+            )
+        elif p.style and p.style.name == "List Paragraph":
+            bullet_paras.append(p)
+        elif "current security posture" in t:
+            _set_para_text_keep_style(
+                p._element,
+                f"As a result of the assessment, we recommend {cust_app} implement the remediation actions "
+                f"documented against all identified findings, prioritizing Critical and High risk issues first, "
+                f"followed by Medium, Low, and Informational observations, and conduct a reassessment for closure verification.",
+            )
+
+    # Update mitigation bullets in Overall Conclusion from top findings
+    top_recs = []
+    seen_recs = set()
+    for f in findings:
+        rec = (f.recommendation or "").strip()
+        if rec and rec not in seen_recs:
+            seen_recs.add(rec)
+            top_recs.append(rec)
+    for idx, bp in enumerate(bullet_paras):
+        if idx < len(top_recs):
+            _set_para_text_keep_style(bp._element, top_recs[idx])
+        else:
+            # Remove unused excess template bullets
+            parent = bp._element.getparent()
+            if parent is not None:
+                parent.remove(bp._element)
+
+
+def _update_native_pie_chart_in_zip(docx_bytes: bytes, stats: SeverityStats) -> bytes:
+    """
+    Update word/charts/chart1.xml and word/embeddings/Microsoft_Excel_Worksheet.xlsx
+    so the native 3D Pie Chart in Graphical Representation displays exact finding statistics.
+    """
+    categories = [
+        ("Critical", stats.Critical, "C00000"),
+        ("High", stats.High, "FF0000"),
+        ("Medium", stats.Medium, "FFC000"),
+        ("Low", stats.Low, "00B0F0"),
+        ("Informational", stats.Informational, "7030A0"),
+    ]
+    active = [(name, cnt, col) for name, cnt, col in categories if cnt > 0]
+    if not active:
+        active = [("No Findings", 1, "94A3B8")]
+
+    in_buf = io.BytesIO(docx_bytes)
+    out_buf = io.BytesIO()
+    parser = safe_xml_parser()
+
+    with zipfile.ZipFile(in_buf, "r") as zin, zipfile.ZipFile(out_buf, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename == "word/charts/chart1.xml":
+                root = etree.fromstring(data, parser=parser)
+                # Update first pie series (<c:ser>)
+                ser = root.find(f".//{{{C_NS}}}ser")
+                if ser is not None:
+                    # Remove old <c:dPt> slice color overrides and rebuild per active category
+                    for dpt in ser.findall(f"{{{C_NS}}}dPt"):
+                        ser.remove(dpt)
+                    cat_el = ser.find(f"{{{C_NS}}}cat")
+                    val_el = ser.find(f"{{{C_NS}}}val")
+
+                    # Insert colored dPt nodes before cat
+                    insert_idx = list(ser).index(cat_el) if cat_el is not None else len(list(ser))
+                    for pt_idx, (_, _, hex_col) in enumerate(active):
+                        dpt = etree.Element(f"{{{C_NS}}}dPt")
+                        idx_el = etree.SubElement(dpt, f"{{{C_NS}}}idx", val=str(pt_idx))
+                        spPr = etree.SubElement(dpt, f"{{{C_NS}}}spPr")
+                        solidFill = etree.SubElement(spPr, f"{{{A_NS}}}solidFill")
+                        etree.SubElement(solidFill, f"{{{A_NS}}}srgbClr", val=hex_col)
+                        ser.insert(insert_idx + pt_idx, dpt)
+
+                    # Update <c:cat>/<c:strRef>/<c:strCache>
+                    if cat_el is not None:
+                        str_cache = cat_el.find(f".//{{{C_NS}}}strCache")
+                        if str_cache is not None:
+                            for child in list(str_cache):
+                                str_cache.remove(child)
+                            pt_count = etree.SubElement(str_cache, f"{{{C_NS}}}ptCount", val=str(len(active)))
+                            for pt_idx, (name, _, _) in enumerate(active):
+                                pt = etree.SubElement(str_cache, f"{{{C_NS}}}pt", idx=str(pt_idx))
+                                v = etree.SubElement(pt, f"{{{C_NS}}}v")
+                                v.text = name
+
+                    # Update <c:val>/<c:numRef>/<c:numCache>
+                    if val_el is not None:
+                        num_cache = val_el.find(f".//{{{C_NS}}}numCache")
+                        if num_cache is not None:
+                            for child in list(num_cache):
+                                if child.tag != f"{{{C_NS}}}formatCode":
+                                    num_cache.remove(child)
+                            etree.SubElement(num_cache, f"{{{C_NS}}}ptCount", val=str(len(active)))
+                            for pt_idx, (_, cnt, _) in enumerate(active):
+                                pt = etree.SubElement(num_cache, f"{{{C_NS}}}pt", idx=str(pt_idx))
+                                v = etree.SubElement(pt, f"{{{C_NS}}}v")
+                                v.text = str(cnt)
+
+                data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone="yes")
+
+            elif item.filename == "word/embeddings/Microsoft_Excel_Worksheet.xlsx":
+                try:
+                    wb = openpyxl.load_workbook(io.BytesIO(data))
+                    ws = wb.active
+                    # Clear rows 2..10 and write active severity rows
+                    for r_i in range(2, 12):
+                        ws.cell(row=r_i, column=1, value=None)
+                        ws.cell(row=r_i, column=2, value=None)
+                    ws.cell(row=1, column=1, value="Severity")
+                    ws.cell(row=1, column=2, value="Count")
+                    for idx, (name, cnt, _) in enumerate(active, start=2):
+                        ws.cell(row=idx, column=1, value=name)
+                        ws.cell(row=idx, column=2, value=cnt)
+                    xbuf = io.BytesIO()
+                    wb.save(xbuf)
+                    data = xbuf.getvalue()
+                except Exception:
+                    pass
+
+            zout.writestr(item, data)
+
+    return out_buf.getvalue()
+
+
+def generate_certin_docx_report(
+    template_path: Path,
+    output_path: Path,
+    meta: ReportMetadataInput,
+    findings: List[FindingItem],
+    owasp_summary: List[OwaspCategorySummary],
+    report_code: str,
+) -> Dict[str, Any]:
+    """
+    Generate the final customer-ready CERT-In DOCX report directly from the selected template
+    without altering original template layout, fonts, styles, margins, or headers/footers.
+    """
+    doc = Document(str(template_path))
+    stats = compute_severity_stats(findings)
+    allocator = BookmarkIdAllocator(start=500)
+    cust_app = f"{meta.customer_name}-{meta.application_name}"
+
+    _replace_global_placeholders(doc, cust_app, meta.customer_name, meta.application_name)
+    _update_cover_and_control_tables(doc, meta, report_code)
+    _update_owasp_table(doc, owasp_summary)
+    _update_executive_summary_table(doc, findings, stats, allocator)
+    _rebuild_detailed_observations(doc, findings, allocator)
+    _update_overall_conclusion(doc, meta, findings, stats)
+
+    raw_buf = io.BytesIO()
+    doc.save(raw_buf)
+
+    # Update embedded native Word Pie Chart + embedded Excel workbook at ZIP/OOXML level
+    final_bytes = _update_native_pie_chart_in_zip(raw_buf.getvalue(), stats)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(final_bytes)
+
+    return {
+        "output_path": str(output_path),
+        "size_bytes": len(final_bytes),
+        "severity_stats": stats.model_dump(),
+    }
