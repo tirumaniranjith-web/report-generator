@@ -1,6 +1,6 @@
-# VAPT Report Generator – CERT-In Edition
+# VAPT Report Generator
 
-Automated, template-preserving **CERT-In VAPT Reporting Platform** for **Web Application**, **Mobile Application**, and **API** Security Assessments (**Black Box** & **Grey Box**), usable via **Web Dashboard** and **CLI (Windows, Linux, and Kali Linux)**.
+Automated, template-preserving **VAPT Reporting Platform** for **Web Application**, **Mobile Application**, and **API** Security Assessments (**Black Box** & **Grey Box**), usable via **Web Dashboard** and **CLI (Windows, Linux, and Kali Linux)**.
 
 ---
 
@@ -11,8 +11,8 @@ Track total generated reports, severity counts (`Critical` to `Informational`), 
 
 ![Dashboard Overview](docs/screenshots/01_dashboard.png)
 
-### 2. Automatic Template Selection (6 CERT-In Templates)
-Select your **Assessment Category** and **Testing Methodology**—the matching CERT-In `.docx` template loads automatically with structural preview.
+### 2. Automatic Template Selection (6 VAPT Templates)
+Select your **Assessment Category** and **Testing Methodology**—the matching VAPT `.docx` template loads automatically with structural preview.
 
 ![Step 1 Automatic Template Selection](docs/screenshots/02_step1_template_selection.png)
 
@@ -37,7 +37,7 @@ Automated QA checks verify bookmarks, clickable Executive Summary serial numbers
 ![Step 5 QA and Downloads](docs/screenshots/06_step5_qa_downloads.png)
 
 ### 7. Template Management
-Inspect, replace, or roll back any of the six independent CERT-In templates without affecting the others.
+Inspect, replace, or roll back any of the six independent VAPT templates without affecting the others.
 
 ![Template Management](docs/screenshots/07_template_management.png)
 
@@ -69,13 +69,13 @@ chmod +x start-linux-kali.sh
 Run report generation directly from your terminal without opening a browser:
 
 ```bash
-# 1. List all 6 CERT-In templates
+# 1. List all 6 VAPT templates
 python3 vapt_cli.py templates list
 
 # 2. Analyze a POC Word document
 python3 vapt_cli.py analyze --category web --poc sample_poc.docx
 
-# 3. Generate CERT-In DOCX (+ optional PDF and XLSX)
+# 3. Generate VAPT DOCX (+ optional PDF and XLSX)
 python3 vapt_cli.py generate \
   --category web \
   --methodology blackbox \

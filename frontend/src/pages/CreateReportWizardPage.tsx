@@ -303,7 +303,7 @@ export const CreateReportWizardPage: React.FC = () => {
       setGeneratedResult(res);
       setStep(5);
     } catch (e: any) {
-      setError(e.message || "Failed to generate CERT-In report");
+      setError(e.message || "Failed to generate VAPT report");
     } finally {
       setGenerating(false);
     }
@@ -323,7 +323,7 @@ export const CreateReportWizardPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Create New CERT-In VAPT Report</h1>
+        <h1 className="text-2xl font-bold text-white">Create New VAPT Report</h1>
         <p className="text-sm text-slate-400">
           Automated POC extraction, severity sorting, Fig X.Y captions, OWASP mapping, and template-preserving DOCX generation
         </p>
@@ -401,7 +401,7 @@ export const CreateReportWizardPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="text-xs font-semibold text-sky-400 uppercase tracking-wider">
-                  Automatically Selected CERT-In Template
+                  Automatically Selected VAPT Template
                 </div>
                 {resolvedTemplate ? (
                   <div className="mt-1.5 space-y-1">
@@ -411,7 +411,7 @@ export const CreateReportWizardPage: React.FC = () => {
                     </div>
                     <div className="text-xs text-slate-400">
                       Version {resolvedTemplate.version || "1.0.0"} ·{" "}
-                      {resolvedTemplate.is_custom ? "Uploaded Custom Master" : "Sanitized CERT-In Starter"} ·{" "}
+                      {resolvedTemplate.is_custom ? "Uploaded Custom Master" : "Sanitized VAPT Starter"} ·{" "}
                       {resolvedTemplate.preview?.tables_count ?? 14} preserved tables ·{" "}
                       {resolvedTemplate.preview?.header_logo_count ?? 0} header logos
                     </div>
@@ -985,7 +985,7 @@ export const CreateReportWizardPage: React.FC = () => {
                 className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-sm font-semibold flex items-center gap-2"
               >
                 <ShieldCheck className="w-4 h-4" />
-                {generating ? "Generating CERT-In Report..." : "Generate CERT-In Report"}
+                {generating ? "Generating VAPT Report..." : "Generate VAPT Report"}
               </button>
             </div>
           </div>
@@ -999,7 +999,7 @@ export const CreateReportWizardPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
-                  CERT-In Report Ready ({generatedResult.report_code})
+                  VAPT Report Ready ({generatedResult.report_code})
                 </div>
                 <h2 className="text-xl font-bold text-white mt-1">{generatedResult.docx_filename}</h2>
               </div>

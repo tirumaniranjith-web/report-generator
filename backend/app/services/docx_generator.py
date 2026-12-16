@@ -1,4 +1,4 @@
-"""OOXML Template Preservation Engine: populates CERT-In DOCX templates while keeping all styles, layouts, charts, and internal hyperlinks."""
+"""OOXML Template Preservation Engine: populates VAPT DOCX templates while keeping all styles, layouts, charts, and internal hyperlinks."""
 
 import base64
 from copy import deepcopy
@@ -825,7 +825,7 @@ def _update_native_pie_chart_in_zip(docx_bytes: bytes, stats: SeverityStats) -> 
     return out_buf.getvalue()
 
 
-def generate_certin_docx_report(
+def generate_vapt_docx_report(
     template_path: Path,
     output_path: Path,
     meta: ReportMetadataInput,
@@ -834,7 +834,7 @@ def generate_certin_docx_report(
     report_code: str,
 ) -> Dict[str, Any]:
     """
-    Generate the final customer-ready CERT-In DOCX report directly from the selected template
+    Generate the final customer-ready VAPT DOCX report directly from the selected template
     without altering original template layout, fonts, styles, margins, or headers/footers.
     """
     doc = Document(str(template_path))

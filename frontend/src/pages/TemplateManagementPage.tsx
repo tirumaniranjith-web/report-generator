@@ -69,7 +69,7 @@ export const TemplateManagementPage: React.FC<Props> = ({ session }) => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">CERT-In Template Management</h1>
+          <h1 className="text-2xl font-bold text-white">VAPT Template Management</h1>
           <p className="text-sm text-slate-400">
             Centralized 6-template library. Replacing one template never modifies the other five.
           </p>
@@ -133,7 +133,7 @@ export const TemplateManagementPage: React.FC<Props> = ({ session }) => {
                 Category: {t.assessment_category.replace(" Security Testing", "")} · Version: v{t.version}
               </div>
               <div className="text-[11px] text-slate-500">
-                {t.is_custom ? "Custom Uploaded Template" : "Clean CERT-In Starter Template"} · Updated{" "}
+                {t.is_custom ? "Custom Uploaded Template" : "Clean VAPT Starter Template"} · Updated{" "}
                 {t.updated_at ? t.updated_at.slice(0, 10) : ""}
               </div>
             </div>

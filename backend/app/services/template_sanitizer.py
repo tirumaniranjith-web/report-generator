@@ -1,4 +1,4 @@
-"""Sanitizes CERT-In DOCX templates by stripping customer/Tata logos & branding while preserving all OOXML layout."""
+"""Sanitizes VAPT DOCX templates by stripping customer/Tata logos & branding while preserving all OOXML layout."""
 
 import io
 import re
@@ -130,6 +130,9 @@ def sanitize_template_bytes(
     out_buf = io.BytesIO()
 
     text_replacements = [
+        ("CERT-In Audit report format: Version 1.0", "VAPT Audit Report Format: Version 1.0"),
+        ("CERT-In", "VAPT"),
+        ("CERTIN", "VAPT"),
         ("Tata Communications - Restricted", "Confidential - Security Assessment Report"),
         ("Tata Communications VAPT Team", "Security Assessment Team"),
         ("Tata Communication Security Testing Team", "Security Assessment Team"),

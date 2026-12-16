@@ -44,7 +44,7 @@ async def analyze_poc_documents(
     if not tmpl or not tmpl.is_available or not Path(tmpl.file_path).exists():
         raise HTTPException(
             status_code=400,
-            detail=f"Required CERT-In template ({tkey}) is missing. Upload it in Template Management first.",
+            detail=f"Required VAPT template ({tkey}) is missing. Upload it in Template Management first.",
         )
 
     validated_files: List[tuple[str, bytes]] = []

@@ -95,7 +95,7 @@ def generate_vulnerability_summary_xlsx(
     header_fill = PatternFill("solid", fgColor="1F4E79")
     header_font = Font(color="FFFFFF", bold=True, size=11)
 
-    ws.append([f"CERT-In VAPT Vulnerability Summary – {meta.customer_name} ({meta.application_name})"])
+    ws.append([f"VAPT Vulnerability Summary – {meta.customer_name} ({meta.application_name})"])
     ws.append([f"Category: {meta.assessment_category} | Methodology: {meta.testing_methodology} | Report Date: {meta.report_date}"])
     ws.append([])
 

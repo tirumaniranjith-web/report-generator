@@ -1,6 +1,6 @@
-# VAPT Report Generator – CERT-In Edition: User Help Manual
+# VAPT Report Generator: User Help Manual
 
-Welcome to **VAPT Report Generator – CERT-In Edition**. This guide walks you through every step of converting simple Vulnerability POC Word documents (`.docx`) into complete, customer-ready **CERT-In VAPT Reports** while preserving your exact Word template formatting.
+Welcome to **VAPT Report Generator**. This guide walks you through every step of converting simple Vulnerability POC Word documents (`.docx`) into complete, customer-ready **VAPT Reports** while preserving your exact Word template formatting.
 
 ---
 
@@ -70,7 +70,7 @@ Severity: Medium
 2. Choose **Testing Methodology**:
    - `Black Box`
    - `Grey Box`
-3. The application automatically selects the matching CERT-In template (`Web_BlackBox_Template.docx`, `Web_GreyBox_Template.docx`, etc.), verifies its availability, and lets you click **Preview Structure** before continuing.
+3. The application automatically selects the matching VAPT template (`Web_BlackBox_Template.docx`, `Web_GreyBox_Template.docx`, etc.), verifies its availability, and lets you click **Preview Structure** before continuing.
 
 ![Step 1 Assessment Category and Automatic Template Selection](screenshots/02_step1_template_selection.png)
 
@@ -105,7 +105,7 @@ During analysis, the engine automatically:
 - Sorts findings **`Critical → High → Medium → Low → Informational`** (preserving original order within each severity)
 - Generates sequential **`Fig X.Y`** captions for every screenshot
 - Maps each finding to the appropriate **OWASP Top 10** category (without mixing Web, Mobile, and API taxonomies)
-- Generates CERT-In-style **Description**, **Observation**, **Security Impact**, **CWE/CVE**, **Recommendation**, and **References**
+- Generates professional VAPT-style **Description**, **Observation**, **Security Impact**, **CWE/CVE**, **Recommendation**, and **References**
 
 ---
 
@@ -120,8 +120,8 @@ Before generating the final Word document, review everything in the **Findings R
    - Click the **Edit (pencil)** icon to modify Title, Severity, CWE, Asset URL, OWASP Category, Description, Observation, Impact, or Recommendation.
    - Use **Up / Down** arrows to adjust order, **+ Add Finding** to add manual findings, or **Remove Duplicates** if duplicates were flagged.
 3. **OWASP Application State**:
-   - In the generated CERT-In Word report, the OWASP table lists **category names only** (without `A01:2025 –` prefixes) and marks each category **`Safe`** or **`Unsafe`** strictly based on the findings present.
-4. Check the **Approval Confirmation** box and click **Generate CERT-In Report**.
+   - In the generated VAPT Word report, the OWASP table lists **category names only** (without `A01:2025 –` prefixes) and marks each category **`Safe`** or **`Unsafe`** strictly based on the findings present.
+4. Check the **Approval Confirmation** box and click **Generate VAPT Report**.
 
 ![Step 4 Findings Review and Editing Dashboard](screenshots/05_step4_findings_review.png)
 
@@ -138,7 +138,7 @@ The **Report Quality Assurance Engine** checks every generated `.docx` file befo
 - Zero broken images and synchronized `Fig X.Y` captions
 
 Download any format directly:
-- **Final DOCX** (`CustomerName_ApplicationName_AssessmentType_Methodology_CERTIN_Report_Date.docx`)
+- **Final DOCX** (`CustomerName_ApplicationName_AssessmentType_Methodology_VAPT_Report_Date.docx`)
 - **Final PDF** (rendered via Microsoft Word / LibreOffice)
 - **Vulnerability Summary XLSX**
 - **OWASP Summary XLSX**
@@ -149,7 +149,7 @@ Download any format directly:
 
 ## 5. Template Management (6 Independent Templates)
 
-Navigate to **Template Management** in the left sidebar to manage all six CERT-In templates independently:
+Navigate to **Template Management** in the left sidebar to manage all six VAPT templates independently:
 1. `Web_BlackBox_Template.docx`
 2. `Web_GreyBox_Template.docx`
 3. `Mobile_BlackBox_Template.docx`

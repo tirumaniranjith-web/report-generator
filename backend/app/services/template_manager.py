@@ -19,42 +19,42 @@ from .template_sanitizer import sanitize_template_bytes
 TEMPLATE_SPECS: List[Dict[str, str]] = [
     {
         "template_key": "web_blackbox",
-        "display_name": "Web Application – Black Box CERT-In Template",
+        "display_name": "Web Application – Black Box VAPT Template",
         "filename": "Web_BlackBox_Template.docx",
         "assessment_category": "Web Application Security Testing",
         "testing_methodology": "Black Box",
     },
     {
         "template_key": "web_greybox",
-        "display_name": "Web Application – Grey Box CERT-In Template",
+        "display_name": "Web Application – Grey Box VAPT Template",
         "filename": "Web_GreyBox_Template.docx",
         "assessment_category": "Web Application Security Testing",
         "testing_methodology": "Grey Box",
     },
     {
         "template_key": "mobile_blackbox",
-        "display_name": "Mobile Application – Black Box CERT-In Template",
+        "display_name": "Mobile Application – Black Box VAPT Template",
         "filename": "Mobile_BlackBox_Template.docx",
         "assessment_category": "Mobile Application Security Testing",
         "testing_methodology": "Black Box",
     },
     {
         "template_key": "mobile_greybox",
-        "display_name": "Mobile Application – Grey Box CERT-In Template",
+        "display_name": "Mobile Application – Grey Box VAPT Template",
         "filename": "Mobile_GreyBox_Template.docx",
         "assessment_category": "Mobile Application Security Testing",
         "testing_methodology": "Grey Box",
     },
     {
         "template_key": "api_blackbox",
-        "display_name": "API Security – Black Box CERT-In Template",
+        "display_name": "API Security – Black Box VAPT Template",
         "filename": "API_BlackBox_Template.docx",
         "assessment_category": "API Security Testing",
         "testing_methodology": "Black Box",
     },
     {
         "template_key": "api_greybox",
-        "display_name": "API Security – Grey Box CERT-In Template",
+        "display_name": "API Security – Grey Box VAPT Template",
         "filename": "API_GreyBox_Template.docx",
         "assessment_category": "API Security Testing",
         "testing_methodology": "Grey Box",
@@ -96,7 +96,7 @@ def _find_master_template_bytes() -> bytes:
     for cand in UPLOADED_WEB_TEMPLATE_CANDIDATES:
         if cand.exists():
             return cand.read_bytes()
-    raise FileNotFoundError("Master CERT-In DOCX template not found for seeding.")
+    raise FileNotFoundError("Master VAPT DOCX template not found for seeding.")
 
 
 def ensure_six_templates_seeded(db: Session) -> None:
@@ -162,7 +162,7 @@ def ensure_six_templates_seeded(db: Session) -> None:
                     file_path=str(ver_path),
                     file_hash=file_hash,
                     uploaded_by="system",
-                    notes="Initial sanitized CERT-In template" if key == "web_blackbox" else "Clean CERT-In starter template",
+                    notes="Initial sanitized VAPT template" if key == "web_blackbox" else "Clean VAPT starter template",
                 )
             )
             db.commit()
@@ -242,7 +242,7 @@ def replace_template_file(
     try:
         doc = Document(str(tmp_path))
         if len(doc.tables) < 3:
-            raise ValueError("Template validation failed: expected structured CERT-In tables inside the DOCX.")
+            raise ValueError("Template validation failed: expected structured VAPT tables inside the DOCX.")
     except Exception:
         tmp_path.unlink(missing_ok=True)
         raise

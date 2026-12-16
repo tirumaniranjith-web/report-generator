@@ -13,7 +13,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 const DIRECT_WORKSPACE_SESSION: UserSession = {
   access_token: "",
   username: "admin",
-  full_name: "CERT-In Workspace",
+  full_name: "VAPT Workspace",
   role: "admin",
 };
 

@@ -1,4 +1,4 @@
-"""Main FastAPI entry point for VAPT Report Generator – CERT-In Edition."""
+"""Main FastAPI entry point for VAPT Report Generator."""
 
 from contextlib import asynccontextmanager
 from pathlib import Path

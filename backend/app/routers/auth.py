@@ -20,9 +20,9 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 def ensure_default_users(db: Session) -> None:
     defaults = [
-        ("admin", "CERT-In Lead Administrator", "admin", "Admin@CERTIN2026"),
-        ("analyst", "Senior AppSec VAPT Analyst", "analyst", "Analyst@CERTIN2026"),
-        ("reviewer", "Principal Security Reviewer", "reviewer", "Reviewer@CERTIN2026"),
+        ("admin", "VAPT Lead Administrator", "admin", "Admin@VAPT2026"),
+        ("analyst", "Senior AppSec VAPT Analyst", "analyst", "Analyst@VAPT2026"),
+        ("reviewer", "Principal Security Reviewer", "reviewer", "Reviewer@VAPT2026"),
     ]
     for username, full_name, role, pw in defaults:
         if not db.query(User).filter(User.username == username).first():

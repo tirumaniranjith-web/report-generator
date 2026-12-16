@@ -9,7 +9,7 @@ interface Props {
 
 export const LoginScreen: React.FC<Props> = ({ onSuccess }) => {
   const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("Admin@CERTIN2026");
+  const [password, setPassword] = useState("Admin@VAPT2026");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -41,7 +41,7 @@ export const LoginScreen: React.FC<Props> = ({ onSuccess }) => {
           </div>
           <div>
             <h1 className="text-xl font-bold text-white">VAPT Report Generator</h1>
-            <p className="text-xs text-sky-400 font-medium">CERT-In Report Automation Platform</p>
+            <p className="text-xs text-sky-400 font-medium">VAPT Report Automation Platform</p>
           </div>
         </div>
 
@@ -91,21 +91,21 @@ export const LoginScreen: React.FC<Props> = ({ onSuccess }) => {
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
-              onClick={() => quickFill("admin", "Admin@CERTIN2026")}
+              onClick={() => quickFill("admin", "Admin@VAPT2026")}
               className="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"
             >
               Admin
             </button>
             <button
               type="button"
-              onClick={() => quickFill("analyst", "Analyst@CERTIN2026")}
+              onClick={() => quickFill("analyst", "Analyst@VAPT2026")}
               className="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"
             >
               Analyst
             </button>
             <button
               type="button"
-              onClick={() => quickFill("reviewer", "Reviewer@CERTIN2026")}
+              onClick={() => quickFill("reviewer", "Reviewer@VAPT2026")}
               className="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"
             >
               Reviewer

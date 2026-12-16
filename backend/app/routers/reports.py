@@ -13,7 +13,7 @@ from ..database import ReportRecord, ReportTemplate, User, dumps_json, get_db, l
 from ..schemas import GenerateReportRequest
 from ..security import get_current_user, record_audit_log, sanitize_filename_part
 from ..services.caption_engine import assign_figure_captions
-from ..services.docx_generator import generate_certin_docx_report
+from ..services.docx_generator import generate_vapt_docx_report
 from ..services.export_service import (
     convert_docx_to_pdf,
     generate_owasp_summary_xlsx,
@@ -144,7 +144,7 @@ def generate_report(
     cust_part = sanitize_filename_part(meta.customer_name)
     app_part = sanitize_filename_part(meta.application_name)
 
-    base_name = f"{cust_part}_{app_part}_{cat_part}_{meth_part}_CERTIN_Report_{date_part}"
+    base_name = f"{cust_part}_{app_part}_{cat_part}_{meth_part}_VAPT_Report_{date_part}"
     uid = uuid.uuid4().hex[:6]
     report_dir = GENERATED_DIR / f"{base_name}_{uid}"
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -154,9 +154,9 @@ def generate_report(
     pdf_path = report_dir / f"{base_name}.pdf"
     summary_xlsx_path = report_dir / f"{base_name}_Vulnerability_Summary.xlsx"
     owasp_xlsx_path = report_dir / f"{base_name}_OWASP_Summary.xlsx"
-    report_code = f"CERTIN-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uid.upper()}"
+    report_code = f"VAPT-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uid.upper()}"
 
-    generate_certin_docx_report(
+    generate_vapt_docx_report(
         template_path=Path(tmpl.file_path),
         output_path=docx_path,
         meta=meta,

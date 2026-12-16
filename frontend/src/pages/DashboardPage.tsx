@@ -59,7 +59,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         <div>
           <h1 className="text-2xl font-bold text-white">AppSec Reporting Overview</h1>
           <p className="text-sm text-slate-400">
-            Automated CERT-In VAPT reporting across Web, Mobile, and API assessments ({stats.templates_available}/{stats.templates_total} templates active)
+            Automated VAPT reporting across Web, Mobile, and API assessments ({stats.templates_available}/{stats.templates_total} templates active)
           </p>
         </div>
         <button

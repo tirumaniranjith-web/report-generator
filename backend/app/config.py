@@ -1,4 +1,4 @@
-"""Application configuration for VAPT Report Generator - CERT-In Edition."""
+"""Application configuration for VAPT Report Generator."""
 
 from pathlib import Path
 from pydantic_settings import BaseSettings
@@ -15,10 +15,10 @@ DATA_DIR = APP_DIR / "data"
 
 
 class Settings(BaseSettings):
-    app_name: str = "VAPT Report Generator – CERT-In Edition"
+    app_name: str = "VAPT Report Generator"
     app_version: str = "1.0.0"
     database_url: str = f"sqlite:///{(STORAGE_DIR / 'vapt_platform.db').as_posix()}"
-    jwt_secret_key: str = "certin-vapt-local-secret-change-in-production-2026"
+    jwt_secret_key: str = "vapt-local-secret-change-in-production-2026"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 720
     max_upload_bytes: int = 50 * 1024 * 1024  # 50 MB per DOCX

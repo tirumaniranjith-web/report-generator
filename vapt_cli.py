@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Cross-platform CLI for VAPT Report Generator - CERT-In Edition (Kali Linux / Linux / macOS / Windows).
-Allows generating CERT-In DOCX/PDF/XLSX reports, analyzing POC documents, managing the 6 templates,
+Cross-platform CLI for VAPT Report Generator (Kali Linux / Linux / macOS / Windows).
+Allows generating VAPT DOCX/PDF/XLSX reports, analyzing POC documents, managing the 6 templates,
 and launching the web server directly from the terminal.
 """
 
@@ -20,7 +20,7 @@ from app.database import Base, ReportTemplate, SessionLocal, engine
 from app.schemas import ReportMetadataInput
 from app.security import sanitize_filename_part, validate_docx_bytes
 from app.services.caption_engine import assign_figure_captions
-from app.services.docx_generator import generate_certin_docx_report
+from app.services.docx_generator import generate_vapt_docx_report
 from app.services.export_service import (
     convert_docx_to_pdf,
     generate_owasp_summary_xlsx,
@@ -187,13 +187,13 @@ def cmd_generate(args):
         meth_part = methodology.replace(" ", "")
         base_name = (
             f"{sanitize_filename_part(meta.customer_name)}_{sanitize_filename_part(meta.application_name)}_"
-            f"{cat_part}_{meth_part}_CERTIN_Report_{report_date.replace('.', '-').replace('/', '-')}"
+            f"{cat_part}_{meth_part}_VAPT_Report_{report_date.replace('.', '-').replace('/', '-')}"
         )
         out_dir = Path(args.output)
         out_dir.mkdir(parents=True, exist_ok=True)
         docx_path = out_dir / f"{base_name}.docx"
 
-        generate_certin_docx_report(
+        generate_vapt_docx_report(
             template_path=Path(tmpl.file_path),
             output_path=docx_path,
             meta=meta,
@@ -260,7 +260,7 @@ def cmd_serve(args):
 def main():
     parser = argparse.ArgumentParser(
         prog="vapt_cli.py",
-        description="VAPT Report Generator - CERT-In Edition CLI (Kali Linux / Linux / macOS / Windows)",
+        description="VAPT Report Generator CLI (Kali Linux / Linux / macOS / Windows)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -272,7 +272,7 @@ def main():
     p_an.add_argument("--json", action="store_true", help="Output JSON")
     p_an.set_defaults(func=cmd_analyze)
 
-    p_gen = sub.add_parser("generate", help="Generate CERT-In VAPT report from POC DOCX file(s)")
+    p_gen = sub.add_parser("generate", help="Generate VAPT report from POC DOCX file(s)")
     p_gen.add_argument("--category", required=True, help="web | mobile | api")
     p_gen.add_argument("--methodology", required=True, help="blackbox | greybox")
     p_gen.add_argument("--customer", required=True, help="Customer Name")
@@ -294,7 +294,7 @@ def main():
     p_gen.add_argument("--xlsx", action="store_true", help="Also export Vulnerability & OWASP XLSX summaries")
     p_gen.set_defaults(func=cmd_generate)
 
-    p_tpl = sub.add_parser("templates", help="List or replace the 6 CERT-In templates")
+    p_tpl = sub.add_parser("templates", help="List or replace the 6 VAPT templates")
     tpl_sub = p_tpl.add_subparsers(dest="t_action", required=True)
     tpl_sub.add_parser("list", help="List all 6 templates")
     p_rep = tpl_sub.add_parser("replace", help="Replace one template slot")

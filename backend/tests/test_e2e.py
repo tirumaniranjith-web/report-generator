@@ -1,4 +1,4 @@
-"""Comprehensive End-to-End Tests for VAPT Report Generator - CERT-In Edition."""
+"""Comprehensive End-to-End Tests for VAPT Report Generator."""
 
 import io
 from pathlib import Path
@@ -72,8 +72,8 @@ def test_rbac_and_security_guards(client: TestClient):
     assert r_direct_templates.status_code == 200
     assert len(r_direct_templates.json()) == 6
 
-    analyst_hdrs = _login(client, "analyst", "Analyst@CERTIN2026")
-    admin_hdrs = _login(client, "admin", "Admin@CERTIN2026")
+    analyst_hdrs = _login(client, "analyst", "Analyst@VAPT2026")
+    admin_hdrs = _login(client, "admin", "Admin@VAPT2026")
 
     # Analyst cannot replace templates (admin-only)
     fake_docx = _build_synthetic_poc([("Test", "Severity: Low", 1)])
@@ -119,7 +119,7 @@ def test_rbac_and_security_guards(client: TestClient):
     ],
 )
 def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodology: str, expected_key: str):
-    hdrs = _login(client, "admin", "Admin@CERTIN2026")
+    hdrs = _login(client, "admin", "Admin@VAPT2026")
 
     # 1. Verify automatic template resolution
     res_t = client.get(
@@ -202,6 +202,8 @@ def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodo
     gen = res_gen.json()
     assert gen["qa_result"]["passed"] is True
     assert gen["qa_result"]["readiness_score"] == 100
+    assert "_VAPT_Report_" in gen["docx_filename"]
+    assert "certin" not in gen["docx_filename"].lower()
 
     # 5. Download DOCX and XLSX exports & inspect DOCX XML
     dl_docx = client.get(f"/api/reports/{gen['id']}/download/docx", headers=hdrs)
@@ -210,6 +212,9 @@ def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodo
 
     with zipfile.ZipFile(io.BytesIO(dl_docx.content)) as z:
         doc_xml = z.read("word/document.xml")
+        for f_name in [n for n in z.namelist() if n.startswith("word/footer")]:
+            assert b"cert-in" not in z.read(f_name).lower()
+        assert b"cert-in" not in doc_xml.lower()
         root = etree.fromstring(doc_xml)
         bms = {e.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}name") for e in root.iter() if e.tag.endswith("}bookmarkStart")}
         anchors = {e.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}anchor") for e in root.iter() if e.tag.endswith("}hyperlink")}
@@ -245,7 +250,7 @@ def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodo
 
 
 def test_edge_cases_missing_severity_duplicates_multi_poc_and_comparison(client: TestClient):
-    hdrs = _login(client, "admin", "Admin@CERTIN2026")
+    hdrs = _login(client, "admin", "Admin@VAPT2026")
 
     poc1 = _build_synthetic_poc([
         ("Missing Security Headers", "Severity: Low", 1),

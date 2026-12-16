@@ -1,4 +1,4 @@
-"""Generates CERT-In detailed vulnerability descriptions, observations, impact, and recommendations without fabricating evidence."""
+"""Generates VAPT detailed vulnerability descriptions, observations, impact, and recommendations without fabricating evidence."""
 
 import json
 import re

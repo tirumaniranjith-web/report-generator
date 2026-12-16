@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-echo "=== VAPT Report Generator - CERT-In Edition (Linux / Kali) ==="
+echo "=== VAPT Report Generator (Linux / Kali) ==="
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "Error: python3 is required. Install via: sudo apt update && sudo apt install -y python3 python3-venv python3-pip"

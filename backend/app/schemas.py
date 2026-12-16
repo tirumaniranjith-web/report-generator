@@ -1,4 +1,4 @@
-"""Pydantic schemas for VAPT Report Generator - CERT-In Edition."""
+"""Pydantic schemas for VAPT Report Generator."""
 
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field

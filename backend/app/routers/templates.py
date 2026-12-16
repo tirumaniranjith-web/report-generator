@@ -61,7 +61,7 @@ def resolve_template(
         return {
             "template_key": tkey,
             "is_available": False,
-            "error": f"Required CERT-In template ({tkey}) is missing. Report generation is blocked until uploaded.",
+            "error": f"Required VAPT template ({tkey}) is missing. Report generation is blocked until uploaded.",
         }
     data = _serialize_template(tmpl)
     data["preview"] = inspect_template_preview(Path(tmpl.file_path))

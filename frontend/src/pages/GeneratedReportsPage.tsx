@@ -38,7 +38,7 @@ export const GeneratedReportsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Generated CERT-In Reports</h1>
+        <h1 className="text-2xl font-bold text-white">Generated VAPT Reports</h1>
         <p className="text-sm text-slate-400">
           Download final DOCX, PDF, Vulnerability Summary XLSX, and OWASP Summary XLSX packages
         </p>

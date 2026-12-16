@@ -48,7 +48,7 @@ export const Sidebar: React.FC<Props> = ({ active, onSelect, session }) => {
         </div>
         <div>
           <div className="font-bold text-sm text-white leading-tight">VAPT Report Generator</div>
-          <div className="text-[11px] font-medium text-sky-400 tracking-wide">CERT-In Edition</div>
+          <div className="text-[11px] font-medium text-sky-400 tracking-wide">Enterprise Edition</div>
         </div>
       </div>
 

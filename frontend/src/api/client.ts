@@ -8,7 +8,7 @@ import {
   UserSession,
 } from "../types";
 
-const SESSION_KEY = "certin_vapt_session";
+const SESSION_KEY = "vapt_workspace_session";
 
 export function getSavedSession(): UserSession | null {
   try {
