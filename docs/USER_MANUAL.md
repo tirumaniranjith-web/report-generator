@@ -4,12 +4,38 @@ Welcome to **VAPT Report Generator**. This guide walks you through every step of
 
 ---
 
-## 1. Starting & Accessing the Application
+## 1. Setup, Starting & Accessing the Application
 
-1. Open the project directory:
-   `certin-vapt-platform/`
-2. Double-click **`start.bat`** (or run `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` inside `certin-vapt-platform/backend`).
-3. Your browser opens **`http://127.0.0.1:8000`** with **Direct Local Access**—no username or password is required.
+### Windows (One-Click Launcher)
+1. Install **Python 3.10+** from [python.org/downloads](https://www.python.org/downloads/) and check **"Add python.exe to PATH"**.
+2. Open the project folder (`report-generator/` or extracted `report-generator-main/`) and double-click **`start.bat`**.
+3. On first run, `start.bat` automatically creates `.venv`, installs dependencies from `backend\requirements.txt`, waits for the health check, and opens **`http://127.0.0.1:8000`** with **Direct Local Access** (no login required).
+
+![Windows Setup and Launch](screenshots/setup_windows.png)
+
+### Kali Linux / Ubuntu / Linux
+1. Clone the repo and run the setup script:
+   ```bash
+   git clone https://github.com/tirumaniranjith-web/report-generator.git
+   cd report-generator
+   chmod +x start-linux-kali.sh
+   ./start-linux-kali.sh
+   ```
+2. If `python3-venv` is missing on Kali/Debian, install it with `sudo apt update && sudo apt install -y python3 python3-venv python3-pip`.
+3. *(Optional)* Install LibreOffice (`sudo apt install -y libreoffice`) for PDF export.
+
+![Kali Linux Setup and Launch](screenshots/setup_kali.png)
+
+### Command-Line Interface (CLI)
+After running first-time setup once, `vapt_cli.py` automatically uses `.venv`:
+```bash
+python vapt_cli.py templates list        # use python3 on Linux/Kali
+python vapt_cli.py analyze --category web --poc sample_poc.docx
+python vapt_cli.py generate --category web --methodology blackbox --customer "Acme Financial" --app "Customer Portal" --poc sample_poc.docx --output ./output --xlsx --pdf
+python vapt_cli.py serve --host 127.0.0.1 --port 8000 --open
+```
+
+![CLI Setup and Usage](screenshots/setup_cli.png)
 
 ---
 
@@ -179,6 +205,8 @@ Navigate to **Template Management** in the left sidebar to manage all six VAPT t
 
 | Issue | Resolution |
 |---|---|
-| `127.0.0.1` refused to connect right after launch | Wait 3–4 seconds for startup initialization and click **Refresh**. |
+| `127.0.0.1` refused to connect (`ERR_CONNECTION_REFUSED`) | Ensure you ran `start.bat` (Windows) or `./start-linux-kali.sh` (Kali/Linux) so `.venv` and `backend/requirements.txt` are installed, then wait for `Uvicorn running on http://127.0.0.1:8000`. |
+| Python not found on Windows | Install Python 3.10+ from `python.org/downloads` and check **"Add python.exe to PATH"**. |
+| `python3-venv` missing on Kali/Ubuntu | Run `sudo apt update && sudo apt install -y python3-venv python3-pip` and re-run `./start-linux-kali.sh`. |
 | Upload rejected (`Invalid DOCX` / `Missing Severity`) | Ensure the POC file is a valid `.docx` (not `.doc` or `.pdf`). Assign severities in Step 4 before generating. |
 | PDF export unavailable | Ensure Microsoft Word (Windows) or LibreOffice (`soffice`) is installed. DOCX and XLSX downloads always work independently. |

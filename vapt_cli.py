@@ -8,34 +8,67 @@ and launching the web server directly from the terminal.
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
+import threading
+import time
+import urllib.request
+import webbrowser
 
 ROOT_DIR = Path(__file__).resolve().parent
 BACKEND_DIR = ROOT_DIR / "backend"
+
+
+def _maybe_reexec_in_venv() -> None:
+    """Use the project's .venv interpreter automatically when available."""
+    if os.environ.get("VAPT_VENV_REEXEC") == "1":
+        return
+    venv_py = (
+        ROOT_DIR / ".venv" / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else ROOT_DIR / ".venv" / "bin" / "python"
+    )
+    if venv_py.exists() and Path(sys.executable).resolve() != venv_py.resolve():
+        env = os.environ.copy()
+        env["VAPT_VENV_REEXEC"] = "1"
+        rc = subprocess.call([str(venv_py), str(Path(__file__).resolve()), *sys.argv[1:]], env=env)
+        raise SystemExit(rc)
+
+
+_maybe_reexec_in_venv()
+
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.database import Base, ReportTemplate, SessionLocal, engine
-from app.schemas import ReportMetadataInput
-from app.security import sanitize_filename_part, validate_docx_bytes
-from app.services.caption_engine import assign_figure_captions
-from app.services.docx_generator import generate_vapt_docx_report
-from app.services.export_service import (
-    convert_docx_to_pdf,
-    generate_owasp_summary_xlsx,
-    generate_vulnerability_summary_xlsx,
-)
-from app.services.observation_generator import enrich_finding_content, ensure_vulnerability_kb_seeded
-from app.services.owasp_mapper import build_owasp_assessment_summary
-from app.services.poc_extractor import extract_poc_documents
-from app.services.qa_engine import run_report_qa
-from app.services.severity_engine import compute_severity_stats, sort_findings_by_severity
-from app.services.template_manager import (
-    ensure_six_templates_seeded,
-    replace_template_file,
-    resolve_template_key,
-)
+try:
+    from app.database import Base, ReportTemplate, SessionLocal, engine
+    from app.schemas import ReportMetadataInput
+    from app.security import sanitize_filename_part, validate_docx_bytes
+    from app.services.caption_engine import assign_figure_captions
+    from app.services.docx_generator import generate_vapt_docx_report
+    from app.services.export_service import (
+        convert_docx_to_pdf,
+        generate_owasp_summary_xlsx,
+        generate_vulnerability_summary_xlsx,
+    )
+    from app.services.observation_generator import enrich_finding_content, ensure_vulnerability_kb_seeded
+    from app.services.owasp_mapper import build_owasp_assessment_summary
+    from app.services.poc_extractor import extract_poc_documents
+    from app.services.qa_engine import run_report_qa
+    from app.services.severity_engine import compute_severity_stats, sort_findings_by_severity
+    from app.services.template_manager import (
+        ensure_six_templates_seeded,
+        replace_template_file,
+        resolve_template_key,
+    )
+except ModuleNotFoundError as exc:
+    print(f"\n[ERROR] Missing Python dependency: {exc}")
+    print("Run first-time setup before using vapt_cli.py:")
+    print("  Windows    : double-click start.bat (or run: python -m venv .venv && .venv\\Scripts\\pip install -r backend\\requirements.txt)")
+    print("  Kali/Linux : ./start-linux-kali.sh (or run: python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt)\n")
+    raise SystemExit(1)
 
 
 CATEGORY_ALIASES = {
@@ -254,8 +287,30 @@ def cmd_templates(args):
         db.close()
 
 
+def _open_browser_when_ready(host: str, port: int) -> None:
+    """Poll /api/health until the server responds, then open the browser."""
+    connect_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    base_url = f"http://{connect_host}:{port}"
+    health_url = f"{base_url}/api/health"
+    for _ in range(60):
+        time.sleep(0.5)
+        try:
+            with urllib.request.urlopen(health_url, timeout=1) as resp:
+                if resp.status == 200:
+                    webbrowser.open(base_url)
+                    return
+        except Exception:
+            continue
+
+
 def cmd_serve(args):
     import uvicorn
+    if args.open:
+        threading.Thread(
+            target=_open_browser_when_ready,
+            args=(args.host, args.port),
+            daemon=True,
+        ).start()
     uvicorn.run("app.main:app", host=args.host, port=args.port, reload=False)
 
 
@@ -309,6 +364,7 @@ def main():
     p_srv = sub.add_parser("serve", help="Start the Web Dashboard & REST API")
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8000)
+    p_srv.add_argument("--open", action="store_true", help="Open browser once server is ready")
     p_srv.set_defaults(func=cmd_serve)
 
     args = parser.parse_args()

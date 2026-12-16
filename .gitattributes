@@ -1,0 +1,7 @@
+# Ensure shell scripts always use LF (required on Linux / Kali)
+*.sh text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+
+# Windows batch files use CRLF
+*.bat text eol=crlf
