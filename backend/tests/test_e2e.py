@@ -227,7 +227,8 @@ def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodo
         assert "vapt_exec_summary" not in anchors
 
         # Verify Document ID & Scope stay empty when omitted, OWASP has names + Safe/Unsafe only,
-        # Executive Summary has no Total row, and page breaks isolate each finding
+        # Executive Summary has no Total row, S.No row exists in every Detailed Observation table,
+        # zero noWrap breaks wrapping, chart1.xml matches severity counts, and page breaks isolate each finding
         gen_doc = Document(io.BytesIO(dl_docx.content))
         t1 = next(t for t in gen_doc.tables if t.rows and "Document Title" in t.rows[0].cells[0].text)
         doc_id_cell = next(r.cells[1].text.strip() for r in t1.rows if r.cells[0].text.strip() == "Document ID")
@@ -241,12 +242,40 @@ def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodo
                 or "Web Service Status" in " ".join(c.text for c in t.rows[0].cells)
             )
         )
+        expected_unsafe = {
+            o["name"].strip().lower()
+            for o in owasp_summary
+            if o["mapped_finding_ids"] or o["status"].startswith("Unsafe")
+        }
         for r in t_owasp.rows[1:]:
             assert ":" not in r.cells[1].text
-            assert r.cells[2].text.strip() in ("Safe", "Unsafe")
+            st = r.cells[2].text.strip()
+            assert st in ("Safe", "Unsafe")
+            if r.cells[1].text.strip().lower() in expected_unsafe:
+                assert st == "Unsafe"
+            else:
+                assert st == "Safe"
         t_exec = next(t for t in gen_doc.tables if t.rows and "Observation/ Vulnerability title" in " ".join(c.text for c in t.rows[0].cells))
         assert len(t_exec.rows) == len(findings) + 1
         assert t_exec.rows[-1].cells[0].text.strip() != "Total"
+        assert not t_exec._tbl.xpath('.//*[local-name()="noWrap"]')
+
+        obs_tables = [
+            t for t in gen_doc.tables
+            if len(t.columns) == 2 and len(t.rows) >= 8 and any("observation / vulnerability title" in r.cells[0].text.strip().lower() for r in t.rows[:4])
+        ]
+        assert len(obs_tables) == len(findings)
+        for idx_o, ot in enumerate(obs_tables, start=1):
+            assert ot.rows[0].cells[0].text.strip().lower().startswith("s.no")
+            assert ot.rows[0].cells[1].text.strip() == str(idx_o)
+            assert not ot._tbl.xpath('.//*[local-name()="noWrap"]')
+
+        # Verify chart1.xml updated with active severity counts and zero deleted data-label overrides
+        croot = etree.fromstring(z.read("word/charts/chart1.xml"))
+        assert not croot.xpath('.//*[local-name()="dLbl"]/*[local-name()="delete" and @val="1"]')
+        chart_vals = [int(v.text) for v in croot.xpath('.//*[local-name()="val"]//*[local-name()="numCache"]//*[local-name()="v"]')]
+        assert sum(chart_vals) == len(findings)
+
         page_breaks = sum(
             1 for br in root.iter()
             if br.tag.endswith("}br") and br.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}type") == "page"
@@ -284,13 +313,16 @@ def test_edge_cases_missing_severity_duplicates_multi_poc_and_comparison(client:
     data = res_an.json()
     findings = data["findings"]
     assert len(findings) == 5
-    # Critical SQL Injection sorted first with OWASP prefix and Fig 1.1, Fig 1.2
+    # Critical SQL Injection sorted first with OWASP prefix and Fig 1.1, Fig 1.2 (since POC had descriptions)
     assert findings[0]["title"] == "Injection - SQL Injection"
     assert findings[0]["serial_number"] == 1
     assert [s["caption"] for s in findings[0]["screenshots"]] == [
         "Fig 1.1: Injection - SQL Injection – Request Evidence",
         "Fig 1.2: Injection - SQL Injection – Response Evidence",
     ]
+    # Finding with 1 screenshot and NO figure description in POC must keep caption blank
+    no_desc_finding = next(f for f in findings if "Missing Security Headers" in f["title"])
+    assert no_desc_finding["screenshots"][0]["caption"] == ""
     # Duplicate and missing severity flagged
     assert any(f["is_duplicate"] for f in findings)
     assert any("Missing Severity" in f["review_flags"] for f in findings)

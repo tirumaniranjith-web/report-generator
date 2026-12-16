@@ -137,11 +137,24 @@ def build_owasp_assessment_summary(
 
     existing_by_code = {item.code: item for item in (existing_summary or [])}
     mapped_by_code: Dict[str, List[str]] = {c["code"]: [] for c in categories}
+    code_by_name = {c["name"].strip().lower(): c["code"] for c in categories}
 
     for f in findings:
+        matched_for_finding: set[str] = set()
         for m in f.owasp_mappings:
-            if m.code in mapped_by_code and not m.name.endswith("(Unconfirmed – Manual Review)"):
-                mapped_by_code[m.code].append(f.finding_id)
+            clean_m_name = re.sub(r"\s*\(Unconfirmed.*?\)$", "", m.name or "").strip().lower()
+            if m.code in mapped_by_code and not (m.name or "").endswith("(Unconfirmed – Manual Review)"):
+                matched_for_finding.add(m.code)
+            elif clean_m_name in code_by_name and not (m.name or "").endswith("(Unconfirmed – Manual Review)"):
+                matched_for_finding.add(code_by_name[clean_m_name])
+        # Also match if the finding title has an explicit "<OWASP Category> - <Title>" prefix
+        if " - " in (f.title or ""):
+            prefix = f.title.split(" - ", 1)[0].strip().lower()
+            if prefix in code_by_name:
+                matched_for_finding.add(code_by_name[prefix])
+        for code in matched_for_finding:
+            if f.finding_id not in mapped_by_code[code]:
+                mapped_by_code[code].append(f.finding_id)
 
     result: List[OwaspCategorySummary] = []
     for cat in categories:

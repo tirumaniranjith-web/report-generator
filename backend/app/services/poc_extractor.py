@@ -37,9 +37,12 @@ URL_ONLY_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
 SEPARATOR_RE = re.compile(r"^[\-\_=*•\s]{3,}$")
 EVIDENCE_CONTEXT_RE = re.compile(
     r"^\s*(?:request(?:\s*&\s*response)?\s*evidence|response\s*evidence|poc(?:\s*(?:evidence|screenshot))?(?:\s*\d+)?|"
-    r"evidence(?:\s*\d+)?|screenshot(?:\s*\d+)?|fig(?:ure)?\s*\d+(?:\.\d+)?(?:\s*[:\-].*)?)\s*$",
+    r"evidence(?:\s*\d+)?|screenshot(?:\s*\d+)?|fig(?:ure)?\s*\d+(?:\.\d+)?(?:\s*[:\-–—].*)?|"
+    r"(?:figure|fig|caption|screenshot)\s*(?:description|caption)?\s*[:\-–—]\s*.+)\s*$",
     re.IGNORECASE,
 )
+FIG_PREFIX_RE = re.compile(r"^\s*fig(?:ure)?\s*\d+(?:\.\d+)?\s*[:\-–—]?\s*", re.IGNORECASE)
+CAPTION_LABEL_RE = re.compile(r"^\s*(?:figure\s*description|screenshot\s*description|caption)\s*[:\-–—]\s*(.+)$", re.IGNORECASE)
 
 
 def normalize_severity(raw: str) -> Optional[SeverityLevel]:
@@ -106,17 +109,18 @@ def _build_screenshot_evidence(
     )
 
 
-def _infer_context_hint(vuln_title: str, nearby_text: str, seq_index: int) -> str:
-    combined = f"{vuln_title} {nearby_text}".lower()
-    if "request" in nearby_text.lower() and "response" not in nearby_text.lower():
-        return "Request Evidence"
-    if "response" in nearby_text.lower() and "request" not in nearby_text.lower():
-        return "Response Evidence"
-    if "request" in combined and "response" in combined:
-        return "Request & Response Evidence" if seq_index == 1 else f"Evidence {seq_index}"
-    if "poc" in nearby_text.lower() or "screenshot" in nearby_text.lower():
-        return "POC Evidence" if seq_index == 1 else f"POC Evidence {seq_index}"
-    return ""
+def _extract_figure_description(nearby_text: str) -> str:
+    """Return explicit figure description from the POC document, or blank if none was provided."""
+    text = re.sub(r"\s+", " ", (nearby_text or "")).strip()
+    if not text:
+        return ""
+    m_cap = CAPTION_LABEL_RE.match(text)
+    if m_cap:
+        return m_cap.group(1).strip()
+    if re.match(r"^\s*fig(?:ure)?\s*\d+(?:\.\d+)?\b", text, re.IGNORECASE):
+        stripped = FIG_PREFIX_RE.sub("", text).strip(" :-–—")
+        return stripped
+    return text
 
 
 def _is_heading_paragraph(p) -> bool:
@@ -214,8 +218,7 @@ def extract_poc_documents(files: List[Tuple[str, bytes]], default_url: str = "")
                         start_finding(pending_title, None, pending_asset)
                     if current_finding is not None:
                         for blob, ctype, fname in imgs:
-                            seq = len(current_finding.screenshots) + 1
-                            hint = pending_image_hint or _infer_context_hint(current_finding.title, "", seq)
+                            hint = _extract_figure_description(pending_image_hint)
                             pending_image_hint = ""
                             current_finding.screenshots.append(
                                 _build_screenshot_evidence(blob, ctype, fname, context_hint=hint)
@@ -225,7 +228,7 @@ def extract_poc_documents(files: List[Tuple[str, bytes]], default_url: str = "")
                         order_counter += 1
                         fid = f"VAPT-{order_counter:03d}"
                         ev = [
-                            _build_screenshot_evidence(blob, ctype, fname, context_hint="POC Evidence")
+                            _build_screenshot_evidence(blob, ctype, fname, context_hint="")
                             for blob, ctype, fname in imgs
                         ]
                         current_finding = FindingItem(
@@ -255,10 +258,23 @@ def extract_poc_documents(files: List[Tuple[str, bytes]], default_url: str = "")
                         continue
 
                     if EVIDENCE_CONTEXT_RE.match(ln):
+                        desc = _extract_figure_description(ln)
+                        # If the immediately preceding image has no description and looks like a trailing caption (e.g. Fig 1: ...)
+                        if (
+                            current_finding is not None
+                            and current_finding.screenshots
+                            and not current_finding.screenshots[-1].context_hint
+                            and not imgs
+                            and not pending_image_hint
+                            and (FIG_PREFIX_RE.match(ln) or CAPTION_LABEL_RE.match(ln))
+                        ):
+                            current_finding.screenshots[-1].context_hint = desc
+                            consumed_as_meta = True
+                            continue
                         if pending_title:
                             start_finding(pending_title, None, pending_asset)
                         if current_finding is not None:
-                            pending_image_hint = ln.strip()
+                            pending_image_hint = desc
                             consumed_as_meta = True
                             continue
 
@@ -352,12 +368,17 @@ def extract_poc_documents(files: List[Tuple[str, bytes]], default_url: str = "")
                     if pending_title:
                         start_finding(pending_title, None, pending_asset)
                     if current_finding is not None:
-                        nearby = " ".join(lines)
+                        nearby = " ".join(
+                            ln for ln in lines
+                            if not VULN_LABEL_RE.match(ln)
+                            and not SEVERITY_LINE_RE.match(ln)
+                            and not ASSET_LINE_RE.match(ln)
+                        )
+                        desc = _extract_figure_description(pending_image_hint or nearby)
+                        pending_image_hint = ""
                         for blob, ctype, fname in imgs:
-                            seq = len(current_finding.screenshots) + 1
-                            hint = _infer_context_hint(current_finding.title, nearby, seq)
                             current_finding.screenshots.append(
-                                _build_screenshot_evidence(blob, ctype, fname, context_hint=hint)
+                                _build_screenshot_evidence(blob, ctype, fname, context_hint=desc)
                             )
 
             elif tag == "tbl":
@@ -391,9 +412,8 @@ def extract_poc_documents(files: List[Tuple[str, bytes]], default_url: str = "")
                         start_finding(row_title or f"Table Finding {order_counter + 1}", row_sev)
                         if current_finding is not None:
                             for blob, ctype, fname in row_imgs:
-                                seq = len(current_finding.screenshots) + 1
                                 current_finding.screenshots.append(
-                                    _build_screenshot_evidence(blob, ctype, fname, context_hint=f"Evidence {seq}")
+                                    _build_screenshot_evidence(blob, ctype, fname, context_hint="")
                                 )
 
         if pending_title:
