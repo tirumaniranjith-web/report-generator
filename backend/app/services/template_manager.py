@@ -88,7 +88,7 @@ def _load_owasp_rows_for_category(category: str) -> tuple[str, list[tuple[str, s
     table_title = first_edition.get("table_title", "OWASP Top 10 Vulnerabilities")
     rows = []
     for item in first_edition.get("categories", []):
-        rows.append((str(item["number"]), f"{item['code']} - {item['name']}", "Not Tested"))
+        rows.append((str(item["number"]), item["name"], "Safe"))
     return table_title, rows
 
 

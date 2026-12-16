@@ -93,6 +93,7 @@ export interface ReportMetadataInput {
   customer_name: string;
   application_name: string;
   application_url: string;
+  document_id: string;
   assessment_category: AssessmentCategory;
   testing_methodology: TestingMethodology;
   assessment_start_date: string;

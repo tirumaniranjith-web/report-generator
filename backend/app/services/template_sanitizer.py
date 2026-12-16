@@ -140,6 +140,9 @@ def sanitize_template_bytes(
         ("Tata Comm.", "The Assessment Team"),
         ("Tata Comm", "The Assessment Team"),
         ("Tata comm", "The Assessment Team"),
+        ("The Assessment Team Team", "The Assessment Team"),
+        ("The Assessment Team  team", "The Assessment Team"),
+        ("The Assessment Team team", "The Assessment Team"),
         ("Aishwarya Rath", "Lead Security Reviewer"),
         ("Web Application Web application", "Web Application"),
     ]

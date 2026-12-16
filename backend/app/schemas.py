@@ -112,6 +112,7 @@ class ReportMetadataInput(BaseModel):
     customer_name: str = Field(..., min_length=1, max_length=200)
     application_name: str = Field(..., min_length=1, max_length=200)
     application_url: str = ""
+    document_id: str = ""
     assessment_category: AssessmentCategory
     testing_methodology: TestingMethodology
     assessment_start_date: str = ""
@@ -123,7 +124,7 @@ class ReportMetadataInput(BaseModel):
     testing_environment: str = "Production"
     asset_criticality: str = "HIGH"
     audit_report_type: str = "First Audit Report"
-    scope_notes: str = "No data was changed, modified, deleted, or altered during the testing activity."
+    scope_notes: str = ""
     use_ai_assistance: bool = False
     owasp_edition: Optional[str] = None
 

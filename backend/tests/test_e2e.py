@@ -217,6 +217,23 @@ def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodo
             assert f"vapt_obs_{idx}" in bms
             assert f"vapt_obs_{idx}" in anchors
 
+        # Verify Document ID & Scope stay empty when omitted, OWASP has names + Safe/Unsafe only, and page breaks isolate each finding
+        gen_doc = Document(io.BytesIO(dl_docx.content))
+        t1 = next(t for t in gen_doc.tables if t.rows and "Document Title" in t.rows[0].cells[0].text)
+        doc_id_cell = next(r.cells[1].text.strip() for r in t1.rows if r.cells[0].text.strip() == "Document ID")
+        assert doc_id_cell == ""
+        t3 = next(t for t in gen_doc.tables if t.rows and "Asset Description" in " ".join(c.text for c in t.rows[0].cells))
+        assert t3.rows[1].cells[5].text.strip() == ""
+        t6 = next(t for t in gen_doc.tables if t.rows and "Application Status" in " ".join(c.text for c in t.rows[0].cells))
+        for r in t6.rows[1:]:
+            assert ":" not in r.cells[1].text
+            assert r.cells[2].text.strip() in ("Safe", "Unsafe")
+        page_breaks = sum(
+            1 for br in root.iter()
+            if br.tag.endswith("}br") and br.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}type") == "page"
+        )
+        assert page_breaks >= len(findings)
+
     dl_xlsx = client.get(f"/api/reports/{gen['id']}/download/summary_xlsx", headers=hdrs)
     assert dl_xlsx.status_code == 200
     assert dl_xlsx.content.startswith(b"PK\x03\x04")

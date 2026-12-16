@@ -294,7 +294,7 @@ def _update_cover_and_control_tables(doc: Document, meta: ReportMetadataInput, r
             if label == "Document Title":
                 _set_cell_text(row.cells[1]._tc, f"{cat_short} Security Assessment Report – {cust_app}")
             elif label == "Document ID":
-                _set_cell_text(row.cells[1]._tc, report_code)
+                _set_cell_text(row.cells[1]._tc, (meta.document_id or "").strip())
             elif label == "Document Version":
                 _set_cell_text(row.cells[1]._tc, meta.report_version)
             elif label == "Prepared by":
@@ -319,7 +319,80 @@ def _update_cover_and_control_tables(doc: Document, meta: ReportMetadataInput, r
         _set_cell_text(r.cells[2]._tc, meta.asset_criticality, fg_hex="C00000" if meta.asset_criticality.upper() == "HIGH" else None)
         _set_cell_text(r.cells[3]._tc, meta.testing_environment)
         _set_cell_text(r.cells[4]._tc, meta.application_url or "N/A", fg_hex="0563C1")
-        _set_cell_text(r.cells[5]._tc, meta.scope_notes)
+        _set_cell_text(r.cells[5]._tc, (meta.scope_notes or "").strip())
+
+
+def _set_para_rich_runs(p_elem, segments: List[tuple[str, Optional[str], bool]]) -> None:
+    """Populate paragraph with multiple styled runs [(text, color_hex, bold)] preserving base font/size."""
+    runs = p_elem.findall(qn("w:r"))
+    base_rpr = None
+    if runs:
+        rpr = runs[0].find(qn("w:rPr"))
+        if rpr is not None:
+            base_rpr = deepcopy(rpr)
+        for r in runs:
+            p_elem.remove(r)
+    for h in p_elem.findall(qn("w:hyperlink")):
+        p_elem.remove(h)
+
+    for text, color_hex, is_bold in segments:
+        r = OxmlElement("w:r")
+        if base_rpr is not None:
+            rPr = deepcopy(base_rpr)
+        else:
+            rPr = OxmlElement("w:rPr")
+            rFonts = OxmlElement("w:rFonts")
+            rFonts.set(qn("w:ascii"), "Times New Roman")
+            rFonts.set(qn("w:hAnsi"), "Times New Roman")
+            rPr.append(rFonts)
+
+        if color_hex:
+            for old_c in rPr.findall(qn("w:color")):
+                rPr.remove(old_c)
+            c_el = OxmlElement("w:color")
+            c_el.set(qn("w:val"), color_hex)
+            rPr.append(c_el)
+
+        for old_b in rPr.findall(qn("w:b")):
+            rPr.remove(old_b)
+        if is_bold:
+            rPr.append(OxmlElement("w:b"))
+
+        r.append(rPr)
+        t = OxmlElement("w:t")
+        t.text = text
+        if text.startswith(" ") or text.endswith(" "):
+            t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        r.append(t)
+        p_elem.append(r)
+
+
+def _make_page_break_p():
+    p = OxmlElement("w:p")
+    r = OxmlElement("w:r")
+    br = OxmlElement("w:br")
+    br.set(qn("w:type"), "page")
+    r.append(br)
+    p.append(r)
+    return p
+
+
+def _ensure_row_cant_split(tr_elem, keep_next: bool = False) -> None:
+    trPr = tr_elem.find(qn("w:trPr"))
+    if trPr is None:
+        trPr = OxmlElement("w:trPr")
+        tr_elem.insert(0, trPr)
+    if trPr.find(qn("w:cantSplit")) is None:
+        trPr.append(OxmlElement("w:cantSplit"))
+    if keep_next:
+        for tc in tr_elem.findall(qn("w:tc")):
+            for p in tc.findall(qn("w:p")):
+                pPr = p.find(qn("w:pPr"))
+                if pPr is None:
+                    pPr = OxmlElement("w:pPr")
+                    p.insert(0, pPr)
+                if pPr.find(qn("w:keepNext")) is None:
+                    pPr.append(OxmlElement("w:keepNext"))
 
 
 def _update_owasp_table(doc: Document, owasp_summary: List[OwaspCategorySummary]) -> None:
@@ -329,7 +402,7 @@ def _update_owasp_table(doc: Document, owasp_summary: List[OwaspCategorySummary]
 
     # Update header column title
     if owasp_summary and len(t_owasp.rows[0].cells) >= 3:
-        std_title = f"{owasp_summary[0].standard} ({owasp_summary[0].edition})"
+        std_title = f"{owasp_summary[0].standard} {owasp_summary[0].edition}".strip()
         _set_cell_text(t_owasp.rows[0].cells[1]._tc, std_title, fg_hex="FFFFFF", bold=True)
 
     template_row_xml = deepcopy(t_owasp.rows[1]._tr) if len(t_owasp.rows) > 1 else None
@@ -344,22 +417,12 @@ def _update_owasp_table(doc: Document, owasp_summary: List[OwaspCategorySummary]
         tcs = new_tr.findall(qn("w:tc"))
         if len(tcs) >= 3:
             _set_cell_text(tcs[0], str(item.number))
-            _set_cell_text(tcs[1], f"{item.code} – {item.name}")
-            status_short = (
-                "Unsafe"
-                if item.status.startswith("Unsafe")
-                else "Safe"
-                if item.status.startswith("Safe")
-                else item.status
-            )
-            fg = (
-                "C00000"
-                if status_short == "Unsafe"
-                else "107C10"
-                if status_short == "Safe"
-                else "595959"
-            )
-            _set_cell_text(tcs[2], status_short, fg_hex=fg, bold=(status_short in ("Unsafe", "Safe")))
+            # Show only the OWASP category name (no A01:2025 code prefix)
+            _set_cell_text(tcs[1], item.name)
+            has_findings = bool(item.mapped_finding_ids) or item.status.startswith("Unsafe")
+            status_short = "Unsafe" if has_findings else "Safe"
+            fg = "C00000" if status_short == "Unsafe" else "000000"
+            _set_cell_text(tcs[2], status_short, fg_hex=fg, bold=False)
 
 
 def _update_executive_summary_table(
@@ -460,9 +523,38 @@ def _rebuild_detailed_observations(
         for ot in obs_tables:
             body.remove(ot._tbl)
 
+    # Ensure Detailed Observations begins on a clean new page without creating an extra blank page
+    if detailed_heading is not None:
+        children_now = list(body)
+        dh_idx = children_now.index(detailed_heading)
+        has_recent_pb = False
+        for back in range(max(0, dh_idx - 3), dh_idx):
+            el = children_now[back]
+            if el.xpath('.//*[local-name()="br" and @*[local-name()="type"]="page"]'):
+                has_recent_pb = True
+                break
+            if el.tag.endswith("}p") and not _para_text(el).strip() and not el.xpath('.//*[local-name()="drawing"]'):
+                body.remove(el)
+        if not has_recent_pb:
+            detailed_heading.addprevious(_make_page_break_p())
+        h_pPr = detailed_heading.find(qn("w:pPr"))
+        if h_pPr is None:
+            h_pPr = OxmlElement("w:pPr")
+            detailed_heading.insert(0, h_pPr)
+        if h_pPr.find(qn("w:keepNext")) is None:
+            h_pPr.append(OxmlElement("w:keepNext"))
+
     # Insert each finding's cloned 11-row table before conclusion_heading (or at end of body)
+    # Page-by-page isolation: never place two vulnerabilities on the same page
     insert_before_el = conclusion_heading
     for idx, f in enumerate(findings):
+        if idx > 0:
+            pb = _make_page_break_p()
+            if insert_before_el is not None:
+                insert_before_el.addprevious(pb)
+            else:
+                body.append(pb)
+
         new_tbl_el = deepcopy(master_tbl_xml)
         if insert_before_el is not None:
             insert_before_el.addprevious(new_tbl_el)
@@ -472,6 +564,10 @@ def _rebuild_detailed_observations(
         trs = new_tbl_el.findall(qn("w:tr"))
         if len(trs) < 11:
             continue
+
+        # Keep table rows intact and keep header rows (S.No, Asset, Title) attached to next row
+        for r_i, tr in enumerate(trs):
+            _ensure_row_cant_split(tr, keep_next=(r_i < 3))
 
         # Row 0: S.No + bookmark + Back to Summary hyperlink
         r0_tcs = trs[0].findall(qn("w:tc"))
@@ -551,12 +647,9 @@ def _rebuild_detailed_observations(
                     cap_p_obj.alignment = 1
                     _set_para_text_keep_style(cap_p_obj._element, cap_text)
 
-        # Spacer paragraph between observation tables
-        spacer_p = OxmlElement("w:p")
-        if insert_before_el is not None:
-            insert_before_el.addprevious(spacer_p)
-        else:
-            body.append(spacer_p)
+        # Spacer paragraph between observation tables (or before Overall Conclusion page break)
+        if idx == len(findings) - 1 and insert_before_el is not None:
+            insert_before_el.addprevious(_make_page_break_p())
 
 
 def _update_overall_conclusion(
@@ -587,22 +680,42 @@ def _update_overall_conclusion(
             continue
 
         if "security testing assessment has been done on" in t:
-            summary_line = (
-                f"{cust_app} {cat_short} security testing assessment has been completed on {end_date}. "
-                f"During this assessment, the Security Testing Team identified "
-                f"{stats.Critical:02d} Critical, {stats.High:02d} High, {stats.Medium:02d} Medium, "
-                f"{stats.Low:02d} Low, and {stats.Informational:02d} Informational severity vulnerabilities "
-                f"across {stats.total:02d} total findings."
-            )
-            _set_para_text_keep_style(p._element, summary_line)
+            sev_pairs = [
+                ("Critical", stats.Critical, "C00000"),
+                ("High", stats.High, "FF0000"),
+                ("Medium", stats.Medium, "FFC000"),
+                ("Low", stats.Low, "00B0F0"),
+                ("Info", stats.Informational, "7030A0"),
+            ]
+            found = [(label, cnt, col) for label, cnt, col in sev_pairs if cnt > 0]
+            segments: List[tuple[str, Optional[str], bool]] = [
+                (f"{cust_app} {cat_short}", None, True),
+                (f" security testing assessment has been done on ", None, False),
+                (f"{end_date}", None, True),
+                (" and during this process the Security Testing Team had found ", None, False),
+            ]
+            if found:
+                for idx_s, (label, cnt, col) in enumerate(found):
+                    if idx_s > 0:
+                        sep = " and " if idx_s == len(found) - 1 else ", "
+                        segments.append((sep, None, False))
+                    segments.append((f"{cnt:02d} {label}", col, True))
+                segments.append((" severity vulnerabilities among the total ", None, False))
+            else:
+                segments.append(("00 ", None, True))
+                segments.append(("vulnerabilities among the total ", None, False))
+            segments.append((f"{stats.total:02d}", None, True))
+            segments.append((" vulnerabilities.", None, False))
+            _set_para_rich_runs(p._element, segments)
         elif "overall risk identified in this assessment" in t:
             risk_color = SEVERITY_COLORS.get(stats.overall_risk, {}).get("bg", "FFC000")
-            if stats.overall_risk in ("Medium", "Low"):
-                risk_color = "D97706" if stats.overall_risk == "Medium" else "0284C7"
-            _set_para_text_keep_style(
+            _set_para_rich_runs(
                 p._element,
-                f"The overall risk identified in this assessment is \"{stats.overall_risk}\" based on the findings observed on the target application.",
-                color_hex=risk_color if stats.overall_risk in ("Critical", "High") else None,
+                [
+                    ("The overall risk identified in this assessment because of the penetration test is ", None, False),
+                    (f'"{stats.overall_risk}"', risk_color, True),
+                    (" based on the findings observed on the application.", None, False),
+                ],
             )
         elif p.style and p.style.name == "List Paragraph":
             bullet_paras.append(p)

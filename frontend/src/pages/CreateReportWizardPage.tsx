@@ -54,6 +54,7 @@ export const CreateReportWizardPage: React.FC = () => {
     customer_name: "",
     application_name: "",
     application_url: "",
+    document_id: "",
     assessment_category: "Web Application Security Testing",
     testing_methodology: "Black Box",
     assessment_start_date: today,
@@ -65,7 +66,7 @@ export const CreateReportWizardPage: React.FC = () => {
     testing_environment: "Production",
     asset_criticality: "HIGH",
     audit_report_type: "First Audit Report",
-    scope_notes: "No data was changed, modified, deleted, or altered during the testing activity.",
+    scope_notes: "",
     use_ai_assistance: false,
     owasp_edition: "2025",
   });
@@ -464,7 +465,7 @@ export const CreateReportWizardPage: React.FC = () => {
               <label className="block text-xs font-medium text-slate-300 mb-1">Customer Name *</label>
               <input
                 type="text"
-                placeholder="e.g., INDINET"
+                placeholder="e.g., Customer Name"
                 value={meta.customer_name}
                 onChange={(e) => setMeta({ ...meta, customer_name: e.target.value })}
                 className="w-full px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
@@ -474,19 +475,29 @@ export const CreateReportWizardPage: React.FC = () => {
               <label className="block text-xs font-medium text-slate-300 mb-1">Application Name *</label>
               <input
                 type="text"
-                placeholder="e.g., h8SSRMS Portal"
+                placeholder="e.g., Application Portal"
                 value={meta.application_name}
                 onChange={(e) => setMeta({ ...meta, application_name: e.target.value })}
                 className="w-full px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
               />
             </div>
-            <div className="md:col-span-2">
+            <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">Application URL / API Base URL</label>
               <input
                 type="text"
-                placeholder="https://app.customer.com"
+                placeholder="https://app.example.com"
                 value={meta.application_url}
                 onChange={(e) => setMeta({ ...meta, application_url: e.target.value })}
+                className="w-full px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Document ID (Optional)</label>
+              <input
+                type="text"
+                placeholder="Leave blank or enter manually"
+                value={meta.document_id}
+                onChange={(e) => setMeta({ ...meta, document_id: e.target.value })}
                 className="w-full px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
               />
             </div>
@@ -574,6 +585,16 @@ export const CreateReportWizardPage: React.FC = () => {
                   <option value="2023">OWASP API Security Top 10:2023</option>
                 )}
               </select>
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium text-slate-300 mb-1">Engagement Scope (Optional)</label>
+              <textarea
+                rows={2}
+                placeholder="Leave blank or enter engagement scope manually"
+                value={meta.scope_notes}
+                onChange={(e) => setMeta({ ...meta, scope_notes: e.target.value })}
+                className="w-full px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+              />
             </div>
           </div>
 
@@ -883,7 +904,7 @@ export const CreateReportWizardPage: React.FC = () => {
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-white truncate">
-                      {o.number}. {o.code} – {o.name}
+                      {o.number}. {o.name}
                     </div>
                     <div className="text-[11px] text-slate-400 truncate">{o.justification}</div>
                   </div>
