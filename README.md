@@ -1,13 +1,13 @@
 # VAPT Report Generator
 
-Automated, template-preserving **VAPT Reporting Platform** for **Web Application**, **Mobile Application**, and **API** Security Assessments (**Black Box** & **Grey Box**), usable via **Web Dashboard** and **CLI (Windows, Linux, and Kali Linux)**.
+Automated, template-preserving **VAPT Reporting Platform** for **Web Application**, **Mobile Application (`iOS` & `Android`)**, and **API** Security Assessments (**Black Box** & **Grey Box**), usable via **Web Dashboard** and **CLI (Windows, Linux, and Kali Linux)**.
 
 ---
 
 ## Visual Walkthrough
 
 ### 1. AppSec Reporting Dashboard (Direct Local Access)
-Track total generated reports, severity counts (`Critical` to `Informational`), assessment breakdown (`Web`, `Mobile`, `API`, `Black Box`, `Grey Box`), recent reports, and audit logs.
+Track total generated reports, severity counts (`Critical` to `Informational`), assessment breakdown (`Web`, `Mobile`, `API`, `Black Box`, `Grey Box`, `iOS`, `Android`), recent reports, and audit logs.
 
 ![Dashboard Overview](docs/screenshots/01_dashboard.png)
 

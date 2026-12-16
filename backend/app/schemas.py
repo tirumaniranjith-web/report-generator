@@ -10,7 +10,7 @@ AssessmentCategory = Literal[
     "Mobile Application Security Testing",
     "API Security Testing",
 ]
-TestingMethodology = Literal["Black Box", "Grey Box"]
+TestingMethodology = Literal["Black Box", "Grey Box", "iOS", "Android"]
 OwaspStatus = Literal[
     "Unsafe / Vulnerable",
     "Safe / No Vulnerability Identified",

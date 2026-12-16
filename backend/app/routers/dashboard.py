@@ -19,7 +19,7 @@ def get_dashboard_stats(db: Session = Depends(get_db), _: User = Depends(get_cur
     total_vulns = 0
     sev_totals = {"Critical": 0, "High": 0, "Medium": 0, "Low": 0, "Informational": 0}
     by_category = {"Web": 0, "Mobile": 0, "API": 0}
-    by_methodology = {"Black Box": 0, "Grey Box": 0}
+    by_methodology = {"Black Box": 0, "Grey Box": 0, "iOS": 0, "Android": 0}
 
     recent_reports = []
     for idx, r in enumerate(reports):
@@ -68,6 +68,8 @@ def get_dashboard_stats(db: Session = Depends(get_db), _: User = Depends(get_cur
         "api_reports": by_category["API"],
         "blackbox_reports": by_methodology["Black Box"],
         "greybox_reports": by_methodology["Grey Box"],
+        "ios_reports": by_methodology["iOS"],
+        "android_reports": by_methodology["Android"],
         "templates_available": available_templates,
         "templates_total": len(templates),
         "recent_reports": recent_reports,

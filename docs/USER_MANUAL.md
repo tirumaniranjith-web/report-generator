@@ -18,7 +18,7 @@ Welcome to **VAPT Report Generator**. This guide walks you through every step of
 The **Dashboard** displays live reporting metrics across all generated assessments:
 - **Total Reports Generated** and **Total Vulnerabilities Reported**
 - **Severity Breakdown**: Critical, High, Medium, Low, and Informational counts
-- **Assessment Coverage**: Web, Mobile, API, Black Box, and Grey Box report counts
+- **Assessment Coverage**: Web, Mobile, API, Black Box, Grey Box, iOS, and Android report counts
 - **Recent Generated Reports** & **Security Audit Log**
 
 ![Dashboard Overview](screenshots/01_dashboard.png)
@@ -67,9 +67,9 @@ Severity: Medium
    - `Web Application Security Testing`
    - `Mobile Application Security Testing`
    - `API Security Testing`
-2. Choose **Testing Methodology**:
-   - `Black Box`
-   - `Grey Box`
+2. Choose **Testing Methodology / Mobile Platform**:
+   - Web & API: `Black Box` or `Grey Box`
+   - Mobile: `iOS` or `Android`
 3. The application automatically selects the matching VAPT template (`Web_BlackBox_Template.docx`, `Web_GreyBox_Template.docx`, etc.), verifies its availability, and lets you click **Preview Structure** before continuing.
 
 ![Step 1 Assessment Category and Automatic Template Selection](screenshots/02_step1_template_selection.png)
@@ -134,7 +134,7 @@ The **Report Quality Assurance Engine** checks every generated `.docx` file befo
 - Document ID & Engagement Scope match manual inputs
 - All findings sorted by severity and placed on **separate pages** (no two vulnerabilities share a page)
 - Native 3D Pie Chart & Overall Conclusion updated (Conclusion displays **only found severity counts** in their respective severity colors)
-- Every Executive Summary `S. No` (`1, 2, 3...`) contains a working offline Word hyperlink jumping directly to that finding's Detailed Observation (with a `Back to Summary` link)
+- Every Summary `S. No` (`1, 2, 3...`) contains a working offline Word hyperlink jumping directly to that finding's Detailed Observation
 - Zero broken images and synchronized `Fig X.Y` captions
 
 Download any format directly:
@@ -152,8 +152,8 @@ Download any format directly:
 Navigate to **Template Management** in the left sidebar to manage all six VAPT templates independently:
 1. `Web_BlackBox_Template.docx`
 2. `Web_GreyBox_Template.docx`
-3. `Mobile_BlackBox_Template.docx`
-4. `Mobile_GreyBox_Template.docx`
+3. `Mobile_iOS_Template.docx`
+4. `Mobile_Android_Template.docx`
 5. `API_BlackBox_Template.docx`
 6. `API_GreyBox_Template.docx`
 

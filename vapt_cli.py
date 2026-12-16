@@ -57,6 +57,8 @@ METHODOLOGY_ALIASES = {
     "graybox": "Grey Box",
     "grey": "Grey Box",
     "grey box": "Grey Box",
+    "ios": "iOS",
+    "android": "Android",
 }
 
 
@@ -70,7 +72,7 @@ def _normalize_category(val: str) -> str:
 def _normalize_methodology(val: str) -> str:
     key = (val or "").strip().lower()
     if key not in METHODOLOGY_ALIASES:
-        raise SystemExit(f"Unsupported methodology '{val}'. Use: blackbox or greybox.")
+        raise SystemExit(f"Unsupported methodology '{val}'. Use: blackbox | greybox (Web/API) or ios | android (Mobile).")
     return METHODOLOGY_ALIASES[key]
 
 
@@ -274,7 +276,7 @@ def main():
 
     p_gen = sub.add_parser("generate", help="Generate VAPT report from POC DOCX file(s)")
     p_gen.add_argument("--category", required=True, help="web | mobile | api")
-    p_gen.add_argument("--methodology", required=True, help="blackbox | greybox")
+    p_gen.add_argument("--methodology", required=True, help="blackbox | greybox (Web/API) or ios | android (Mobile)")
     p_gen.add_argument("--customer", required=True, help="Customer Name")
     p_gen.add_argument("--app", required=True, help="Application Name")
     p_gen.add_argument("--poc", nargs="+", required=True, help="Path(s) to POC .docx file(s)")
@@ -298,7 +300,7 @@ def main():
     tpl_sub = p_tpl.add_subparsers(dest="t_action", required=True)
     tpl_sub.add_parser("list", help="List all 6 templates")
     p_rep = tpl_sub.add_parser("replace", help="Replace one template slot")
-    p_rep.add_argument("--key", required=True, choices=["web_blackbox", "web_greybox", "mobile_blackbox", "mobile_greybox", "api_blackbox", "api_greybox"])
+    p_rep.add_argument("--key", required=True, choices=["web_blackbox", "web_greybox", "mobile_ios", "mobile_android", "api_blackbox", "api_greybox"])
     p_rep.add_argument("--file", required=True, help="Path to new .docx template")
     p_rep.add_argument("--strip-logos", action="store_true", help="Strip header/cover logos & vendor text")
     p_rep.add_argument("--notes", default="", help="Version notes")

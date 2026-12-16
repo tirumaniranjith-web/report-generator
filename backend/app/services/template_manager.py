@@ -32,18 +32,18 @@ TEMPLATE_SPECS: List[Dict[str, str]] = [
         "testing_methodology": "Grey Box",
     },
     {
-        "template_key": "mobile_blackbox",
-        "display_name": "Mobile Application – Black Box VAPT Template",
-        "filename": "Mobile_BlackBox_Template.docx",
+        "template_key": "mobile_ios",
+        "display_name": "Mobile Application – iOS VAPT Template",
+        "filename": "Mobile_iOS_Template.docx",
         "assessment_category": "Mobile Application Security Testing",
-        "testing_methodology": "Black Box",
+        "testing_methodology": "iOS",
     },
     {
-        "template_key": "mobile_greybox",
-        "display_name": "Mobile Application – Grey Box VAPT Template",
-        "filename": "Mobile_GreyBox_Template.docx",
+        "template_key": "mobile_android",
+        "display_name": "Mobile Application – Android VAPT Template",
+        "filename": "Mobile_Android_Template.docx",
         "assessment_category": "Mobile Application Security Testing",
-        "testing_methodology": "Grey Box",
+        "testing_methodology": "Android",
     },
     {
         "template_key": "api_blackbox",
@@ -61,8 +61,11 @@ TEMPLATE_SPECS: List[Dict[str, str]] = [
     },
 ]
 
-# Source master template uploaded by user (kept untouched outside runtime storage)
+TEMPLATES_MASTER_DIR = DATA_DIR / "templates_master"
+
+# Source master templates uploaded by user (kept untouched outside runtime storage)
 UPLOADED_WEB_TEMPLATE_CANDIDATES = [
+    TEMPLATES_MASTER_DIR / "web_blackbox.docx",
     Path(r"C:\Users\Admin\.gemini\antigravity\brain\c827d253-4ca2-46e0-a82a-19d89a7ca65e\.user_uploaded\media_1797397685503_dda13b91.docx"),
     DATA_DIR / "master_certin_template.docx",
 ]
@@ -92,16 +95,18 @@ def _load_owasp_rows_for_category(category: str) -> tuple[str, list[tuple[str, s
     return table_title, rows
 
 
-def _find_master_template_bytes() -> bytes:
+def _find_master_template_bytes(template_key: str) -> bytes:
+    dedicated = TEMPLATES_MASTER_DIR / f"{template_key}.docx"
+    if dedicated.exists():
+        return dedicated.read_bytes()
     for cand in UPLOADED_WEB_TEMPLATE_CANDIDATES:
         if cand.exists():
             return cand.read_bytes()
-    raise FileNotFoundError("Master VAPT DOCX template not found for seeding.")
+    raise FileNotFoundError(f"Master VAPT DOCX template not found for seeding '{template_key}'.")
 
 
 def ensure_six_templates_seeded(db: Session) -> None:
-    """Seed the six independent template slots on startup if missing, keeping user uploads intact."""
-    # Ensure a clean local copy of the uploaded master exists inside DATA_DIR for reproducibility in git
+    """Seed the six independent template slots from dedicated masters, keeping user custom uploads intact."""
     local_master = DATA_DIR / "master_certin_template.docx"
     if not local_master.exists():
         for cand in UPLOADED_WEB_TEMPLATE_CANDIDATES:
@@ -109,32 +114,52 @@ def ensure_six_templates_seeded(db: Session) -> None:
                 shutil.copy2(cand, local_master)
                 break
 
-    master_bytes = _find_master_template_bytes()
+    # Remove deprecated mobile_blackbox / mobile_greybox slots if migrating an existing DB
+    valid_keys = {s["template_key"] for s in TEMPLATE_SPECS}
+    stale_rows = db.query(ReportTemplate).filter(~ReportTemplate.template_key.in_(valid_keys)).all()
+    if stale_rows:
+        for stale in stale_rows:
+            db.query(TemplateVersion).filter(TemplateVersion.template_id == stale.id).delete()
+            stale_path = Path(stale.file_path)
+            if stale_path.exists():
+                stale_path.unlink(missing_ok=True)
+            db.delete(stale)
+        db.commit()
 
     for spec in TEMPLATE_SPECS:
         key = spec["template_key"]
         target_path = TEMPLATES_DIR / spec["filename"]
         existing = db.query(ReportTemplate).filter(ReportTemplate.template_key == key).first()
 
-        if existing and Path(existing.file_path).exists():
+        # Skip overwriting if user manually uploaded a custom replacement for this slot
+        if existing and existing.is_custom and Path(existing.file_path).exists():
             continue
 
-        owasp_title, owasp_rows = _load_owasp_rows_for_category(spec["assessment_category"])
-        # For Web Black Box, keep the user's exact 2025 Web OWASP table & structure while cleaning logos/Tata text
+        raw_master = _find_master_template_bytes(key)
+        has_dedicated_master = (TEMPLATES_MASTER_DIR / f"{key}.docx").exists()
+
+        # Seed / sanitize directly from each slot's dedicated real reference template
         cleaned_bytes = sanitize_template_bytes(
-            master_bytes,
+            raw_master,
             target_category=spec["assessment_category"],
             target_methodology=spec["testing_methodology"],
-            owasp_rows=owasp_rows if key != "web_blackbox" else None,
-            owasp_table_title=owasp_title if key != "web_blackbox" else None,
         )
-        target_path.write_bytes(cleaned_bytes)
         file_hash = hashlib.sha256(cleaned_bytes).hexdigest()
 
+        if existing and Path(existing.file_path).exists() and existing.file_hash == file_hash:
+            continue
+
+        target_path.write_bytes(cleaned_bytes)
+
         if existing:
+            existing.display_name = spec["display_name"]
+            existing.filename = spec["filename"]
+            existing.assessment_category = spec["assessment_category"]
+            existing.testing_methodology = spec["testing_methodology"]
             existing.file_path = str(target_path)
             existing.file_hash = file_hash
             existing.is_available = True
+            existing.updated_at = datetime.now(timezone.utc)
             db.commit()
         else:
             tmpl = ReportTemplate(
@@ -147,7 +172,7 @@ def ensure_six_templates_seeded(db: Session) -> None:
                 file_path=str(target_path),
                 file_hash=file_hash,
                 is_available=True,
-                is_custom=(key == "web_blackbox"),
+                is_custom=False,
             )
             db.add(tmpl)
             db.commit()
@@ -162,7 +187,7 @@ def ensure_six_templates_seeded(db: Session) -> None:
                     file_path=str(ver_path),
                     file_hash=file_hash,
                     uploaded_by="system",
-                    notes="Initial sanitized VAPT template" if key == "web_blackbox" else "Clean VAPT starter template",
+                    notes="Sanitized reference VAPT template" if has_dedicated_master else "Clean VAPT starter template",
                 )
             )
             db.commit()

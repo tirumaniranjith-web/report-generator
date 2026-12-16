@@ -238,14 +238,30 @@ def _find_table_by_header(doc: Document, keyword: str):
 
 
 def _replace_global_placeholders(doc: Document, cust_app: str, cust_name: str, app_name: str) -> None:
-    """Replace CUSTNAME-APPNAME and sample URL placeholders in body paragraphs."""
+    """Replace CUSTNAME-APPNAME, CUSTNAME, and APPNAME placeholders in body paragraphs and tables."""
+    def _clean(txt: str) -> str:
+        out = txt.replace("CUSTNAME-APPNAME", cust_app)
+        out = out.replace("CUSTNAME - APPNAME", cust_app)
+        out = out.replace("CUSTNAME", cust_name)
+        out = out.replace("APPNAME", app_name)
+        return out
+
     for p in doc.paragraphs:
         txt = p.text
-        if not txt:
-            continue
-        new_txt = txt.replace("CUSTNAME-APPNAME", cust_app)
-        if new_txt != txt:
-            _set_para_text_keep_style(p._element, new_txt)
+        if txt:
+            new_txt = _clean(txt)
+            if new_txt != txt:
+                _set_para_text_keep_style(p._element, new_txt)
+
+    for tbl in doc.tables:
+        for row in tbl.rows:
+            for cell in row.cells:
+                for p in cell.paragraphs:
+                    txt = p.text
+                    if txt:
+                        new_txt = _clean(txt)
+                        if new_txt != txt:
+                            _set_para_text_keep_style(p._element, new_txt)
 
 
 def _update_cover_and_control_tables(doc: Document, meta: ReportMetadataInput, report_code: str) -> None:
@@ -254,7 +270,7 @@ def _update_cover_and_control_tables(doc: Document, meta: ReportMetadataInput, r
         if meta.assessment_category.startswith("Web")
         else "Mobile Application"
         if meta.assessment_category.startswith("Mobile")
-        else "API"
+        else "Web Services"
     )
     cust_app = f"{meta.customer_name}-{meta.application_name}"
     exec_period = (
@@ -263,13 +279,17 @@ def _update_cover_and_control_tables(doc: Document, meta: ReportMetadataInput, r
         else (meta.assessment_end_date or meta.assessment_start_date or meta.report_date)
     )
 
-    # Update report title paragraph
-    for p in doc.paragraphs[:10]:
+    # Update report title paragraph (handles both 1-line Web/Mobile and 2-line API cover layouts)
+    for idx_p, p in enumerate(doc.paragraphs[:15]):
         if "Security Testing Report for" in p.text:
-            _set_para_text_keep_style(
-                p._element,
-                f"{cat_short} Security Testing Report for {cust_app} ({meta.testing_methodology})",
-            )
+            if p.text.strip().endswith("for") and idx_p + 1 < len(doc.paragraphs) and doc.paragraphs[idx_p + 1].text.strip():
+                _set_para_text_keep_style(p._element, f"{cat_short} Security Testing Report for")
+                _set_para_text_keep_style(doc.paragraphs[idx_p + 1]._element, f"{cust_app} ({meta.testing_methodology})")
+            else:
+                _set_para_text_keep_style(
+                    p._element,
+                    f"{cat_short} Security Testing Report for {cust_app} ({meta.testing_methodology})",
+                )
             break
 
     # T0: Cover table
@@ -310,16 +330,34 @@ def _update_cover_and_control_tables(doc: Document, meta: ReportMetadataInput, r
         _set_cell_text(last_row.cells[1]._tc, meta.report_date or meta.assessment_end_date)
         _set_cell_text(last_row.cells[2]._tc, meta.audit_report_type)
 
-    # T3: Engagement Scope
+    # T3: Engagement Scope (supports 5-col Mobile and 6-col Web/API tables by column header label)
     t3 = _find_table_by_header(doc, "Asset Description")
     if t3 is not None and len(t3.rows) >= 2:
+        hdrs = [c.text.strip().lower() for c in t3.rows[0].cells]
         r = t3.rows[1]
-        _set_cell_text(r.cells[0]._tc, "1")
-        _set_cell_text(r.cells[1]._tc, f"{cust_app} {cat_short}")
-        _set_cell_text(r.cells[2]._tc, meta.asset_criticality, fg_hex="C00000" if meta.asset_criticality.upper() == "HIGH" else None)
-        _set_cell_text(r.cells[3]._tc, meta.testing_environment)
-        _set_cell_text(r.cells[4]._tc, meta.application_url or "N/A", fg_hex="0563C1")
-        _set_cell_text(r.cells[5]._tc, (meta.scope_notes or "").strip())
+        for ci, h in enumerate(hdrs):
+            if ci >= len(r.cells):
+                break
+            if h.startswith("s. no") or h.startswith("s.no"):
+                _set_cell_text(r.cells[ci]._tc, "1")
+            elif "asset description" in h:
+                _set_cell_text(r.cells[ci]._tc, f"{cust_app} {cat_short}")
+            elif "criticality" in h:
+                _set_cell_text(
+                    r.cells[ci]._tc,
+                    meta.asset_criticality,
+                    fg_hex="C00000" if meta.asset_criticality.upper() == "HIGH" else None,
+                )
+            elif "environment" in h:
+                _set_cell_text(r.cells[ci]._tc, meta.testing_environment)
+            elif "url" in h or "endpoint" in h or "apk" in h or "application name" in h:
+                _set_cell_text(
+                    r.cells[ci]._tc,
+                    meta.application_url or meta.application_name,
+                    fg_hex="0563C1",
+                )
+            elif "other details" in h or "scope" in h:
+                _set_cell_text(r.cells[ci]._tc, (meta.scope_notes or "").strip())
 
 
 def _set_para_rich_runs(p_elem, segments: List[tuple[str, Optional[str], bool]]) -> None:
@@ -396,7 +434,7 @@ def _ensure_row_cant_split(tr_elem, keep_next: bool = False) -> None:
 
 
 def _update_owasp_table(doc: Document, owasp_summary: List[OwaspCategorySummary]) -> None:
-    t_owasp = _find_table_by_header(doc, "Application Status")
+    t_owasp = _find_table_by_header(doc, "Application Status") or _find_table_by_header(doc, "Web Service Status")
     if t_owasp is None:
         return
 
@@ -431,9 +469,9 @@ def _update_executive_summary_table(
     stats: SeverityStats,
     allocator: BookmarkIdAllocator,
 ) -> None:
-    # Bookmark the Executive Summary heading for "Back to Summary" navigation
+    # Bookmark the Executive Summary / Summary of Findings heading if present
     for p in doc.paragraphs:
-        if p.text.strip().lower() == "executive summary":
+        if p.text.strip().lower() in ("executive summary", "summary of findings"):
             _add_internal_bookmark_to_paragraph(p._element, "vapt_exec_summary", allocator)
             break
 
@@ -466,17 +504,24 @@ def _update_executive_summary_table(
         _set_cell_text(tcs[6], f.references[0] if f.references else "Refer Detailed Observation", fg_hex="0563C1" if f.references else None)
 
 
+def _is_detailed_observation_table(tbl) -> bool:
+    if len(tbl.columns) != 2 or len(tbl.rows) < 8:
+        return False
+    col0_text = " ".join(r.cells[0].text.strip().lower() for r in tbl.rows[:4])
+    return "observation / vulnerability title" in col0_text or "detailed observation" in col0_text
+
+
 def _rebuild_detailed_observations(
     doc: Document,
     findings: List[FindingItem],
     allocator: BookmarkIdAllocator,
 ) -> None:
     """
-    Preserve the template's exact 11-row Detailed Observation table XML (T8),
-    remove sample observation tables, and emit 1..N synchronized tables with
-    bookmarks, Back-to-Summary links, lossless POC screenshots, and Fig X.Y captions.
+    Preserve the template's exact Detailed Observation table XML (10-row Mobile/API or 11-row Web),
+    remove sample observation tables, and emit 1..N synchronized tables with bookmarks,
+    one-vulnerability-per-page page breaks, lossless POC screenshots, and Fig X.Y captions.
     """
-    obs_tables = [t for t in doc.tables if t.rows and t.rows[0].cells[0].text.strip() == "S.No"]
+    obs_tables = [t for t in doc.tables if _is_detailed_observation_table(t)]
     if not obs_tables:
         return
 
@@ -526,9 +571,10 @@ def _rebuild_detailed_observations(
         if h_pPr.find(qn("w:keepNext")) is None:
             h_pPr.append(OxmlElement("w:keepNext"))
 
-    # Insert each finding's cloned 11-row table before conclusion_heading (or at end of body)
+    # Insert each finding's cloned table before conclusion_heading (or at end of body)
     # Page-by-page isolation: never place two vulnerabilities on the same page
     insert_before_el = conclusion_heading
+    desc_cache_sep = "\n\n"
     for idx, f in enumerate(findings):
         if idx > 0:
             pb = _make_page_break_p()
@@ -544,95 +590,120 @@ def _rebuild_detailed_observations(
             body.append(new_tbl_el)
 
         trs = new_tbl_el.findall(qn("w:tr"))
-        if len(trs) < 11:
+        if len(trs) < 8:
             continue
 
-        # Keep table rows intact and keep header rows (S.No, Asset, Title) attached to next row
+        # Keep table rows intact and keep top header rows attached to next row
         for r_i, tr in enumerate(trs):
             _ensure_row_cant_split(tr, keep_next=(r_i < 3))
 
-        # Row 0: S.No + bookmark (no Back to Summary link)
-        r0_tcs = trs[0].findall(qn("w:tc"))
-        _set_cell_text(r0_tcs[1], str(f.serial_number), bold=True)
-        r0_p = r0_tcs[1].find(qn("w:p"))
-        if r0_p is not None:
-            _add_internal_bookmark_to_paragraph(r0_p, f.bookmark_name, allocator)
-
-        # Row 1: Affected Asset
-        _set_cell_text(trs[1].findall(qn("w:tc"))[1], f.affected_asset or "Target Application", fg_hex="0563C1")
-        # Row 2: Title
-        _set_cell_text(trs[2].findall(qn("w:tc"))[1], f.title, bold=True)
-        # Row 3: Detailed Observation (clean, simple human-typed style)
         desc_part = (f.description or "").strip()
         obs_part = (f.observation or "").strip()
         if desc_part and obs_part and obs_part.lower() != desc_part.lower():
-            obs_body = f"{desc_part}\n\n{obs_part}"
+            obs_body = f"{desc_part}{desc_cache_sep}{obs_part}"
         else:
             obs_body = obs_part or desc_part
-        _set_cell_text(trs[3].findall(qn("w:tc"))[1], obs_body)
-        # Row 4: Security Impact
-        _set_cell_text(trs[4].findall(qn("w:tc"))[1], f.impact)
-        # Row 5: CVE/CWE
-        _set_cell_text(trs[5].findall(qn("w:tc"))[1], f.cve_cwe or "CWE-Pending")
-        # Row 6: Severity
+
         sev_label = f.severity or "Unclassified"
         sev_style = SEVERITY_COLORS.get(sev_label, {"bg": "D9D9D9", "fg": "000000"})
-        _set_cell_text(trs[6].findall(qn("w:tc"))[1], sev_label, bg_hex=sev_style["bg"], fg_hex=sev_style["fg"], bold=True)
-        # Row 7: Recommendation
-        _set_cell_text(trs[7].findall(qn("w:tc"))[1], f.recommendation)
-        # Row 8: Reference
         refs_text = "\n".join(f.references) if f.references else "https://owasp.org/"
-        _set_cell_text(trs[8].findall(qn("w:tc"))[1], refs_text, fg_hex="0563C1")
-        # Row 9: New or Repeat
-        _set_cell_text(trs[9].findall(qn("w:tc"))[1], f.new_or_repeat or "New")
 
-        # Row 10: Evidence / POC screenshots + Fig X.Y captions (preserving caption font/alignment)
-        ev_cell = trs[10].findall(qn("w:tc"))[1]
-        # Capture existing caption paragraph formatting before clearing
-        existing_ps = ev_cell.findall(qn("w:p"))
-        caption_p_template = deepcopy(existing_ps[1]) if len(existing_ps) > 1 else None
-        for p in existing_ps:
-            ev_cell.remove(p)
+        bookmark_attached = False
+        evidence_row_idx: Optional[int] = None
+        for r_i, tr in enumerate(trs):
+            r_tcs = tr.findall(qn("w:tc"))
+            if len(r_tcs) < 2:
+                continue
+            lbl = _para_text(r_tcs[0]).strip().lower()
+            val_tc = r_tcs[1]
 
-        if not f.screenshots:
-            no_ev_p = OxmlElement("w:p")
-            ev_cell.append(no_ev_p)
-            _set_para_text_keep_style(no_ev_p, "No POC screenshot supplied — requires assessor verification.")
-        else:
-            # Find the newly inserted Table wrapper via python-docx to use add_picture cleanly
-            from docx.table import Table as DocxTable
-            docx_tbl = DocxTable(new_tbl_el, doc)
-            cell_obj = docx_tbl.rows[10].cells[1]
-            for s_idx, shot in enumerate(f.screenshots):
-                img_bytes = base64.b64decode(shot.data_base64)
-                # Compute width preserving aspect ratio (max 4.6 in width, max 4.2 in height)
-                w_in = 4.6
-                try:
-                    with Image.open(io.BytesIO(img_bytes)) as im:
-                        px_w, px_h = im.size
-                        if px_w > 0 and px_h > 0:
-                            ratio = px_h / px_w
-                            if w_in * ratio > 4.2:
-                                w_in = max(2.0, 4.2 / ratio)
-                except Exception:
-                    pass
+            if lbl.startswith("s.no") or lbl.startswith("sr.no"):
+                _set_cell_text(val_tc, str(f.serial_number), bold=True)
+                p_el = val_tc.find(qn("w:p"))
+                if p_el is not None and not bookmark_attached:
+                    _add_internal_bookmark_to_paragraph(p_el, f.bookmark_name, allocator)
+                    bookmark_attached = True
+            elif "affected asset" in lbl:
+                _set_cell_text(val_tc, f.affected_asset or "Target Application", fg_hex="0563C1")
+                if not bookmark_attached and r_i == 0:
+                    p_el = val_tc.find(qn("w:p"))
+                    if p_el is not None:
+                        _add_internal_bookmark_to_paragraph(p_el, f.bookmark_name, allocator)
+                        bookmark_attached = True
+            elif "observation / vulnerability title" in lbl or "vulnerability title" in lbl:
+                title_display = f"{f.serial_number}. {f.title}" if not any(
+                    _para_text(r.findall(qn("w:tc"))[0]).strip().lower().startswith("s.no")
+                    for r in trs[:2]
+                    if r.findall(qn("w:tc"))
+                ) else f.title
+                _set_cell_text(val_tc, title_display, bold=True)
+                if not bookmark_attached:
+                    p_el = val_tc.find(qn("w:p"))
+                    if p_el is not None:
+                        _add_internal_bookmark_to_paragraph(p_el, f.bookmark_name, allocator)
+                        bookmark_attached = True
+            elif "detailed observation" in lbl:
+                _set_cell_text(val_tc, obs_body)
+            elif "security impact" in lbl:
+                _set_cell_text(val_tc, f.impact)
+            elif "cve" in lbl or "cwe" in lbl:
+                _set_cell_text(val_tc, f.cve_cwe or "CWE-Pending")
+            elif "severity" in lbl:
+                _set_cell_text(val_tc, sev_label, bg_hex=sev_style["bg"], fg_hex=sev_style["fg"], bold=True)
+            elif "recommendation" in lbl:
+                _set_cell_text(val_tc, f.recommendation)
+            elif "new or repeat" in lbl:
+                _set_cell_text(val_tc, f.new_or_repeat or "New")
+            elif "evidence" in lbl or "proof of concept" in lbl:
+                evidence_row_idx = r_i
+            elif "reference" in lbl:
+                _set_cell_text(val_tc, refs_text, fg_hex="0563C1")
 
-                img_p = cell_obj.add_paragraph()
-                img_p.alignment = 1  # Center image cleanly inside cell
-                run = img_p.add_run()
-                run.add_picture(io.BytesIO(img_bytes), width=Inches(w_in))
+        # Evidence / POC screenshots + Fig X.Y captions (preserving caption font/alignment)
+        if evidence_row_idx is not None:
+            ev_cell = trs[evidence_row_idx].findall(qn("w:tc"))[1]
+            existing_ps = ev_cell.findall(qn("w:p"))
+            caption_p_template = deepcopy(existing_ps[1]) if len(existing_ps) > 1 else None
+            for p in existing_ps:
+                ev_cell.remove(p)
 
-                cap_text = shot.caption or f"Fig {f.serial_number}.{s_idx + 1}: {f.title}"
-                if caption_p_template is not None:
-                    cap_p = deepcopy(caption_p_template)
-                    ev_cell.append(cap_p)
-                    _set_para_text_keep_style(cap_p, cap_text)
-                else:
-                    cap_p_obj = cell_obj.add_paragraph()
-                    cap_p_obj.alignment = 1
-                    _set_para_text_keep_style(cap_p_obj._element, cap_text)
+            if not f.screenshots:
+                no_ev_p = OxmlElement("w:p")
+                ev_cell.append(no_ev_p)
+                _set_para_text_keep_style(no_ev_p, "No POC screenshot supplied — requires assessor verification.")
+            else:
+                from docx.table import Table as DocxTable
+                docx_tbl = DocxTable(new_tbl_el, doc)
+                cell_obj = docx_tbl.rows[evidence_row_idx].cells[1]
+                for s_idx, shot in enumerate(f.screenshots):
+                    img_bytes = base64.b64decode(shot.data_base64)
+                    w_in = 4.6
+                    try:
+                        with Image.open(io.BytesIO(img_bytes)) as im:
+                            px_w, px_h = im.size
+                            if px_w > 0 and px_h > 0:
+                                ratio = px_h / px_w
+                                if w_in * ratio > 4.2:
+                                    w_in = max(2.0, 4.2 / ratio)
+                    except Exception:
+                        pass
 
-        # Spacer paragraph between observation tables (or before Overall Conclusion page break)
+                    img_p = cell_obj.add_paragraph()
+                    img_p.alignment = 1
+                    run = img_p.add_run()
+                    run.add_picture(io.BytesIO(img_bytes), width=Inches(w_in))
+
+                    cap_text = shot.caption or f"Fig {f.serial_number}.{s_idx + 1}: {f.title}"
+                    if caption_p_template is not None:
+                        cap_p = deepcopy(caption_p_template)
+                        ev_cell.append(cap_p)
+                        _set_para_text_keep_style(cap_p, cap_text)
+                    else:
+                        cap_p_obj = cell_obj.add_paragraph()
+                        cap_p_obj.alignment = 1
+                        _set_para_text_keep_style(cap_p_obj._element, cap_text)
+
+        # Separate last observation from Overall Conclusion onto its own page
         if idx == len(findings) - 1 and insert_before_el is not None:
             insert_before_el.addprevious(_make_page_break_p())
 
@@ -664,7 +735,8 @@ def _update_overall_conclusion(
         if not in_conclusion:
             continue
 
-        if "security testing assessment has been done on" in t:
+        tl = t.lower()
+        if "had found" in tl or ("security testing" in tl and "has been done" in tl):
             sev_pairs = [
                 ("Critical", stats.Critical, "C00000"),
                 ("High", stats.High, "FF0000"),
@@ -692,7 +764,7 @@ def _update_overall_conclusion(
             segments.append((f"{stats.total:02d}", None, True))
             segments.append((" vulnerabilities.", None, False))
             _set_para_rich_runs(p._element, segments)
-        elif "overall risk identified in this assessment" in t:
+        elif "overall risk identified in this assessment" in tl:
             risk_color = SEVERITY_COLORS.get(stats.overall_risk, {}).get("bg", "FFC000")
             _set_para_rich_runs(
                 p._element,
@@ -704,7 +776,7 @@ def _update_overall_conclusion(
             )
         elif p.style and p.style.name == "List Paragraph":
             bullet_paras.append(p)
-        elif "current security posture" in t:
+        elif "current security posture" in tl:
             _set_para_text_keep_style(
                 p._element,
                 f"As a result of the assessment, we recommend {cust_app} implement the remediation actions "

@@ -36,7 +36,8 @@ const CATEGORIES: AssessmentCategory[] = [
   "API Security Testing",
 ];
 
-const METHODOLOGIES: TestingMethodology[] = ["Black Box", "Grey Box"];
+const WEB_API_METHODOLOGIES: TestingMethodology[] = ["Black Box", "Grey Box"];
+const MOBILE_PLATFORMS: TestingMethodology[] = ["iOS", "Android"];
 const SEVERITIES: SeverityLevel[] = ["Critical", "High", "Medium", "Low", "Informational"];
 const OWASP_STATUSES: OwaspStatus[] = [
   "Unsafe / Vulnerable",
@@ -368,7 +369,15 @@ export const CreateReportWizardPage: React.FC = () => {
               </label>
               <select
                 value={meta.assessment_category}
-                onChange={(e) => setMeta({ ...meta, assessment_category: e.target.value as AssessmentCategory })}
+                onChange={(e) => {
+                  const nextCat = e.target.value as AssessmentCategory;
+                  const isMob = nextCat === "Mobile Application Security Testing";
+                  const validOpts = isMob ? MOBILE_PLATFORMS : WEB_API_METHODOLOGIES;
+                  const nextMeth = validOpts.includes(meta.testing_methodology)
+                    ? meta.testing_methodology
+                    : validOpts[0];
+                  setMeta({ ...meta, assessment_category: nextCat, testing_methodology: nextMeth });
+                }}
                 className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
               >
                 {CATEGORIES.map((c) => (
@@ -380,14 +389,19 @@ export const CreateReportWizardPage: React.FC = () => {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 uppercase mb-2">
-                2. Testing Methodology *
+                {meta.assessment_category === "Mobile Application Security Testing"
+                  ? "2. Mobile Platform *"
+                  : "2. Testing Methodology *"}
               </label>
               <select
                 value={meta.testing_methodology}
                 onChange={(e) => setMeta({ ...meta, testing_methodology: e.target.value as TestingMethodology })}
                 className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
               >
-                {METHODOLOGIES.map((m) => (
+                {(meta.assessment_category === "Mobile Application Security Testing"
+                  ? MOBILE_PLATFORMS
+                  : WEB_API_METHODOLOGIES
+                ).map((m) => (
                   <option key={m} value={m}>
                     {m}
                   </option>
@@ -411,7 +425,7 @@ export const CreateReportWizardPage: React.FC = () => {
                     </div>
                     <div className="text-xs text-slate-400">
                       Version {resolvedTemplate.version || "1.0.0"} ·{" "}
-                      {resolvedTemplate.is_custom ? "Uploaded Custom Master" : "Sanitized VAPT Starter"} ·{" "}
+                      {resolvedTemplate.is_custom ? "Custom Master Template" : "Sanitized Reference Template"} ·{" "}
                       {resolvedTemplate.preview?.tables_count ?? 14} preserved tables ·{" "}
                       {resolvedTemplate.preview?.header_logo_count ?? 0} header logos
                     </div>

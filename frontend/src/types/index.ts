@@ -5,7 +5,7 @@ export type AssessmentCategory =
   | "Mobile Application Security Testing"
   | "API Security Testing";
 
-export type TestingMethodology = "Black Box" | "Grey Box";
+export type TestingMethodology = "Black Box" | "Grey Box" | "iOS" | "Android";
 
 export type OwaspStatus =
   | "Unsafe / Vulnerable"
@@ -180,6 +180,8 @@ export interface DashboardStats {
   api_reports: number;
   blackbox_reports: number;
   greybox_reports: number;
+  ios_reports?: number;
+  android_reports?: number;
   templates_available: number;
   templates_total: number;
   recent_reports: GeneratedReportRecord[];

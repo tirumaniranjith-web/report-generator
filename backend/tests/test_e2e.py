@@ -112,8 +112,8 @@ def test_rbac_and_security_guards(client: TestClient):
     [
         ("Web Application Security Testing", "Black Box", "web_blackbox"),
         ("Web Application Security Testing", "Grey Box", "web_greybox"),
-        ("Mobile Application Security Testing", "Black Box", "mobile_blackbox"),
-        ("Mobile Application Security Testing", "Grey Box", "mobile_greybox"),
+        ("Mobile Application Security Testing", "iOS", "mobile_ios"),
+        ("Mobile Application Security Testing", "Android", "mobile_android"),
         ("API Security Testing", "Black Box", "api_blackbox"),
         ("API Security Testing", "Grey Box", "api_greybox"),
     ],
@@ -212,9 +212,12 @@ def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodo
 
     with zipfile.ZipFile(io.BytesIO(dl_docx.content)) as z:
         doc_xml = z.read("word/document.xml")
-        for f_name in [n for n in z.namelist() if n.startswith("word/footer")]:
-            assert b"cert-in" not in z.read(f_name).lower()
-        assert b"cert-in" not in doc_xml.lower()
+        for part_name in [n for n in z.namelist() if n.startswith(("word/footer", "word/header", "docProps/"))]:
+            part_low = z.read(part_name).lower()
+            for leaked in (b"cert-in", b"tata", b"somany", b"victor", b"aishwarya", b"playtop", b"ewaybill"):
+                assert leaked not in part_low, f"Leaked {leaked!r} in {part_name} for {expected_key}"
+        for leaked in (b"cert-in", b"tata comm", b"somany", b"victor azariah", b"aishwarya", b"playtop", b"ewaybill"):
+            assert leaked not in doc_xml.lower(), f"Leaked {leaked!r} in document.xml for {expected_key}"
         root = etree.fromstring(doc_xml)
         bms = {e.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}name") for e in root.iter() if e.tag.endswith("}bookmarkStart")}
         anchors = {e.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}anchor") for e in root.iter() if e.tag.endswith("}hyperlink")}
@@ -230,9 +233,15 @@ def test_all_six_workflows_end_to_end(client: TestClient, category: str, methodo
         doc_id_cell = next(r.cells[1].text.strip() for r in t1.rows if r.cells[0].text.strip() == "Document ID")
         assert doc_id_cell == ""
         t3 = next(t for t in gen_doc.tables if t.rows and "Asset Description" in " ".join(c.text for c in t.rows[0].cells))
-        assert t3.rows[1].cells[5].text.strip() == ""
-        t6 = next(t for t in gen_doc.tables if t.rows and "Application Status" in " ".join(c.text for c in t.rows[0].cells))
-        for r in t6.rows[1:]:
+        assert t3.rows[1].cells[-1].text.strip() == ""
+        t_owasp = next(
+            t for t in gen_doc.tables
+            if t.rows and (
+                "Application Status" in " ".join(c.text for c in t.rows[0].cells)
+                or "Web Service Status" in " ".join(c.text for c in t.rows[0].cells)
+            )
+        )
+        for r in t_owasp.rows[1:]:
             assert ":" not in r.cells[1].text
             assert r.cells[2].text.strip() in ("Safe", "Unsafe")
         t_exec = next(t for t in gen_doc.tables if t.rows and "Observation/ Vulnerability title" in " ".join(c.text for c in t.rows[0].cells))

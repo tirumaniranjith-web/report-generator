@@ -78,16 +78,17 @@ def run_report_qa(
         el.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}name")
         for el in root.xpath('.//*[local-name()="bookmarkStart"]')
     }
-    # Collect all internal hyperlink anchors
+    # Collect all internal VAPT hyperlink anchors (excluding legacy Word _Toc TOC anchors)
     anchors = [
         el.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}anchor")
         for el in root.xpath('.//*[local-name()="hyperlink"]')
         if el.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}anchor")
     ]
+    vapt_anchors = [a for a in anchors if a.startswith("vapt_")]
 
     expected_bms = {f.bookmark_name for f in findings}
     all_bms_present = expected_bms.issubset(bookmarks)
-    all_links_valid = all(a in bookmarks for a in anchors) and expected_bms.issubset(set(anchors))
+    all_links_valid = all(a in bookmarks for a in vapt_anchors) and expected_bms.issubset(set(vapt_anchors))
     add_check(
         "Internal Bookmarks Present",
         "Navigation",
@@ -104,7 +105,13 @@ def run_report_qa(
     )
 
     # 5. Detailed observations count & screenshot / figure caption checks
-    obs_tables = [t for t in doc.tables if t.rows and t.rows[0].cells[0].text.strip() == "S.No"]
+    obs_tables = [
+        t
+        for t in doc.tables
+        if len(t.columns) == 2
+        and len(t.rows) >= 8
+        and any("observation / vulnerability title" in r.cells[0].text.strip().lower() for r in t.rows[:4])
+    ]
     obs_count_ok = len(obs_tables) == len(findings)
     add_check("Detailed Observations Count Matches", "Findings", obs_count_ok, "critical", f"{len(obs_tables)} detailed observation tables match {len(findings)} findings." if obs_count_ok else f"Mismatch: {len(obs_tables)} tables vs {len(findings)} findings.")
 
@@ -130,7 +137,18 @@ def run_report_qa(
     add_check("Figure Captions Synchronized", "Evidence", captions_ok, "critical", f"All {len(expected_captions)} Fig X.Y captions verified in detailed observations." if captions_ok else "One or more expected figure captions missing in DOCX.")
 
     # 6. OWASP Assessment checks
-    owasp_tbl = next((t for t in doc.tables if t.rows and "Application Status" in " ".join(c.text for c in t.rows[0].cells)), None)
+    owasp_tbl = next(
+        (
+            t
+            for t in doc.tables
+            if t.rows
+            and (
+                "Application Status" in " ".join(c.text for c in t.rows[0].cells)
+                or "Web Service Status" in " ".join(c.text for c in t.rows[0].cells)
+            )
+        ),
+        None,
+    )
     add_check("OWASP Assessment Table Present", "OWASP", owasp_tbl is not None and len(owasp_tbl.rows) >= 2, "critical", "OWASP category assessment table populated." if owasp_tbl is not None else "OWASP Assessment table missing.")
 
     # 7. Template preservation check (no accidental header Tata/Interglobe logos)

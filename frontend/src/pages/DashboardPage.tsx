@@ -51,6 +51,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     { label: "API Assessment Reports", value: stats.api_reports, icon: Webhook },
     { label: "Black Box Reports", value: stats.blackbox_reports, icon: Box },
     { label: "Grey Box Reports", value: stats.greybox_reports, icon: Layers },
+    { label: "Mobile iOS Reports", value: stats.ios_reports ?? 0, icon: Smartphone },
+    { label: "Mobile Android Reports", value: stats.android_reports ?? 0, icon: Smartphone },
   ];
 
   return (
